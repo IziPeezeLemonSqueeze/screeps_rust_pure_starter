@@ -1,0 +1,30 @@
+{
+  "name": "screeps-rust-pure-starter",
+  "version": "0.1.0",
+  "description": "Screeps starter: the bot logic in pure Rust (WASM), JS only reads the game and runs intents.",
+  "files": [
+    "dist/"
+  ],
+  "main": "dist/main.js",
+  "scripts": {
+    "deploy": "node js_tools/deploy.js"
+  },
+  "author": "",
+  "screeps_bot": true,
+  "dependencies": {
+    "fastestsmallesttextencoderdecoder-encodeinto": "^1.0.22"
+  },
+  "devDependencies": {
+    "@babel/preset-env": "^7.25.3",
+    "@rollup/plugin-babel": "^7.0",
+    "@rollup/plugin-commonjs": "^29.0",
+    "@rollup/plugin-node-resolve": "^16.0",
+    "@rollup/plugin-terser": "^1.0",
+    "fs-extra": "^11.3.0",
+    "rollup": "^4.21.0",
+    "rollup-plugin-copy": "^3.5.0",
+    "screeps-api": "^2.0.1",
+    "yaml": "^2.9.0",
+    "yargs": "^17.7.2"
+  }
+}
