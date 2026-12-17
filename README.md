@@ -47,7 +47,8 @@ own computer.
   record size. If they do not, the message says what differs and which file to fix.
 - **The whole action API in Rust.** One function for every action of the
   [official API](https://docs.screeps.com/api/) (`src/api`), each documented with its JS call
-  and a link to the official docs. Game constants are Rust enums.
+  and a link to the official docs. Game constants are Rust enums. Room and map visuals too,
+  for drawing debug info.
 - **Generic intents.** A new action needs no JS change: an intent is "call this method on this
   object with these arguments".
 - **Readable errors.** Rust panics show file, line and the `log!` lines before them; failed

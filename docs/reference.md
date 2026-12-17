@@ -175,6 +175,7 @@ in snake_case, and takes the acting object as its first argument:
 | `controller`, `rampart`, `structure` | `activate_safe_mode, unclaim` / `set_public` / `destroy, notify_when_attacked` |
 | `room`, `flag`, `construction_site` | `create_construction_site, create_flag` / `remove, set_color, set_position` / `remove` |
 | `game`, `game::cpu`, `game::market`, `game::shard` | `notify` / `generate_pixel, set_shard_limits, unlock` / `cancel_order, change_order_price, create_order, deal, extend_order` / `activate_access` |
+| `visual`, `visual::map` | `circle, clear, line, poly, rect, text`: in a room (room name and x, y) / on the world map (positions) |
 
 The documentation of every function shows the matching JS call and links the official
 documentation (`cargo doc --open`).
@@ -191,7 +192,25 @@ documentation (`cargo doc --open`).
   Nested methods work too: `"spawning.cancel"` calls `target.spawning.cancel()`.
 
 `api` leaves out on purpose the methods that only read (`find`, `look*`, `PathFinder`...),
-`Memory`/`RawMemory`, visuals and `Game.cpu.halt`. The list and the reasons are in `src/api/mod.rs`.
+`Memory`/`RawMemory` and `Game.cpu.halt`. The list and the reasons are in `src/api/mod.rs`.
+
+### Drawing: `api::visual`
+
+```rust
+// h is an enemy, sp a spawn, c a creep
+let style = Opts::new().set("radius", 0.5).set("stroke", "#ff0000");
+ctx.out.push(visual::circle(h.pos.room, h.pos.x, h.pos.y, Some(style)));
+ctx.out.push(visual::text(c.pos.room, c.name, c.pos.x, f64::from(c.pos.y) - 0.6, None));
+ctx.out.push(visual::map::line(sp.pos, c.pos, None));
+```
+
+- A drawing lasts one tick: draw it again every tick you want to see it.
+- Room drawings need a visible room. For rooms you cannot see, draw on the map (`visual::map`).
+- Room coordinates take whole numbers and fractions: `f64::from(c.pos.y) - 0.6` is just above
+  a creep.
+- The game adds no CPU cost besides serializing the shapes, up to 500 KB per room (1000 KB on
+  the map) per tick. Each shape is one intent.
+- The style keys and their defaults are listed on each function (`cargo doc --open`).
 
 The result of a call (`OK`, `ERR_NOT_IN_RANGE`...) **does not come back to Rust**: JS prints it
 in the console when it is an error (see [Failed intents](#failed-intents)).

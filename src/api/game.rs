@@ -93,6 +93,8 @@ pub mod market {
     }
 
     /// `Game.market.deal(orderId, amount, [yourRoomName])`: trade using another player's order.
+    /// At most 10 deals per tick (`ERR_FULL`). For room resources, the order's room must be
+    /// connected to `your_room_name` this tick by the terminal network (`ERR_NO_PATH`).
     /// <https://docs.screeps.com/api/#Game.market.deal>
     pub fn deal(order_id: &str, amount: u32, your_room_name: Option<&str>) -> Intent {
         Intent::new(

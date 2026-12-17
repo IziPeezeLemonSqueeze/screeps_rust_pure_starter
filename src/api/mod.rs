@@ -15,11 +15,12 @@
 //! Not here, on purpose:
 //! - methods that only read (`find`, `look*`, `PathFinder`, `Game.map`...): the snapshot is how Rust reads;
 //! - `Memory`, `RawMemory`, `InterShardMemory`: the state lives in `BotState`;
-//! - `RoomVisual` and map visuals: drawing, not actions;
 //! - `Game.cpu.halt`: the bridge uses it to restart after a Rust panic;
 //! - `StructureSpawn.createCreep`: deprecated, use `spawn::spawn_creep`;
 //! - `RoomPosition.createConstructionSite` / `createFlag`: same calls as `room::create_construction_site`
 //!   and `room::create_flag` with a position.
+//!
+//! Drawing (`RoomVisual`, `Game.map.visual`) is in `visual`.
 
 pub mod constants;
 pub mod construction_site;
@@ -29,6 +30,7 @@ pub mod game;
 pub mod power_creep;
 pub mod room;
 mod structures;
+pub mod visual;
 
 pub use constants::*;
 pub use structures::{
@@ -124,6 +126,33 @@ mod tests {
             Some(Opts::new().set("range", 1u32)),
         );
         assert_eq!(i.args[0], Section::Sources.at(2).into());
+    }
+
+    #[test]
+    fn visuals_draw_in_the_room_or_on_the_map() {
+        let style = Opts::new().set("radius", 0.5);
+        let i = visual::circle("W1N1", 10u32, 20.5, Some(style.clone()));
+        assert_eq!(
+            i,
+            Intent::new(
+                ObjRef::room("W1N1"),
+                "visual.circle",
+                vec![10.0.into(), 20.5.into(), style.into()]
+            )
+        );
+        let i = visual::poly("W1N1", &[(1.0, 2.0), (3.0, 4.5)], None);
+        assert_eq!(
+            i.args,
+            vec![
+                Arg::List(vec![vec![1.0, 2.0].into(), vec![3.0, 4.5].into()]),
+                Arg::Undefined
+            ]
+        );
+        let from = Pos::new(1, 2, "W1N1");
+        let i = visual::map::line(from, Pos::new(3, 4, "W2N1"), None);
+        assert_eq!(i.target, ObjRef::path(&["Game", "map", "visual"]));
+        assert_eq!(i.method, "line");
+        assert_eq!(i.args[0], from.into());
     }
 
     #[test]

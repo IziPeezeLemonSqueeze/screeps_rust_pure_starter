@@ -168,7 +168,10 @@ pub mod terminal {
     };
 
     /// `terminal.send(resourceType, amount, destination, [description])`: send a resource
-    /// to the terminal in room `destination`. <https://docs.screeps.com/api/#StructureTerminal.send>
+    /// to the terminal in room `destination`. The two rooms must be connected this tick:
+    /// neighbouring rooms always are, distant ones need a chain of active terminal nodes
+    /// (`Game.map.hasTerminalConnection`); otherwise the game returns `ERR_NO_PATH`.
+    /// <https://docs.screeps.com/api/#StructureTerminal.send>
     pub fn send(
         terminal: ObjRef,
         resource: ResourceType,
