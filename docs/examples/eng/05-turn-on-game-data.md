@@ -1,11 +1,12 @@
-# 05 · More data: turning on sections and fields
+# 05 · Turning on game data: sections and fields
 
 ## What you get
 
 Rust sees of the game only what JS puts in the snapshot (see [00 · Basic concepts](00-concepts.md)).
-The starter already contains **everything the game offers**: all the structures, construction
-sites, resources on the ground, tombstones, flags... and all their fields. Most of it is **off**,
-because every piece of data costs a little CPU every tick: you turn on only what you need.
+The starter already contains **every kind of game object** with all its fields: structures,
+construction sites, resources on the ground, tombstones, flags..., and also your account (GCL,
+credits, market orders). Most of it is **off**, because every piece of data costs a little CPU
+every tick: you turn on only what you need.
 
 In this example you turn on the **construction sites** (the place where a structure is being
 built), with the work done and the total work. At the end:
@@ -73,22 +74,23 @@ files: you only have to uncomment them, without moving them.
 `enabled: false`. When it is `false`, JS does not even look for the objects (no CPU) and in Rust
 the list is always empty.
 
-**2. The field, on or off.** Every field is written in three places, and when it is off it is a
-comment (it starts with `//`). To turn it on, remove `// ` at the start of the line, in all three
-places:
+**2. The field, on or off.** Every field is written in two files: once in JS, and twice in
+`src/world/objects.rs`, in the type and in its `Decode`, which is right below the type. When it is
+off it is a comment (it starts with `//`). To turn it on, remove `// ` at the start of the line,
+in all three lines:
 
 | File | What it does | The field off | The field on |
 |---|---|---|---|
 | `js_src/protocol.js` | JS writes the value | `// w(num(cs.progress)); // progress` | `w(num(cs.progress)); // progress` |
-| `src/world.rs` | the field of the type in Rust | `// pub progress: u32,` | `pub progress: u32,` |
-| `src/protocol.rs` | Rust reads the value (`Decode`) | `// progress: r.u32(),` | `progress: r.u32(),` |
+| `src/world/objects.rs`, the type | the field of the type in Rust | `// pub progress: u32,` | `pub progress: u32,` |
+| `src/world/objects.rs`, the `Decode` | Rust reads the value | `// progress: r.u32(),` | `progress: r.u32(),` |
 
 The comment that stays at the end of the JS line (`// progress`) is the name of the field in
-Rust: use it to find the same field in the other two files.
+Rust: use it to find the same field in `src/world/objects.rs`.
 
-In `src/world.rs` every field also has, on the line above, its description: `// /// Work done.`
-Uncomment it together with the field: it becomes the documentation of the field, which your
-editor shows when you move the mouse over it.
+In `src/world/objects.rs` every field of the type also has, on the line above, its description:
+`// /// Work done.` Uncomment it together with the field: it becomes the documentation of the
+field, which your editor shows when you move the mouse over it.
 
 The fields that are on from the start (for example `id` and `pos`) are not comments.
 
@@ -98,8 +100,8 @@ The fields that are on from the start (for example `id` and `pos`) are not comme
 |---|---|---|
 | 1 | `js_src/protocol.js` | turn on the `construction_sites` section |
 | 2 | `js_src/protocol.js` | turn on the `progress` and `progress_total` fields |
-| 3 | `src/world.rs` | the same two fields in the `ConstructionSite` type |
-| 4 | `src/protocol.rs` | the same two fields in the `Decode` of `ConstructionSite` |
+| 3 | `src/world/objects.rs` | the same two fields in the `ConstructionSite` type |
+| 4 | `src/world/objects.rs` | the same two fields in its `Decode`, right below the type |
 | 5 | | compile and try |
 
 For every step you find the piece as it is **before** and as it must become **after**: look for
@@ -130,23 +132,17 @@ section, in the same order as in Rust. Look for the one with `key: "construction
         write: writeConstructionSite,
 ```
 
-Every entry is a JavaScript **object**, a group of `name: value` pairs:
+Every entry of `SECTIONS` is a JavaScript object, a group of `name: value` pairs that describes one
+section. `key` is its name: in Rust it becomes the list `world.construction_sites` and
+`Section::ConstructionSites`. `enabled` turns it on or off. Every tick JS calls `collect` to get the
+objects, here all your construction sites in all rooms (`Object.values` turns
+`Game.constructionSites` into a list), and then it calls `write` once for every object, to write its
+record. The order of the list becomes the position in Rust: the first site is
+`world.construction_sites[0]`.
 
-- `key: "construction_sites"` is the name of the section. In Rust it is the list
-  `world.construction_sites` and `Section::ConstructionSites`.
-- `enabled: true` turns the section on. With `false` the list in Rust stays empty.
-- `collect: () => Object.values(Game.constructionSites)`: `() => ...` is a **function** with no
-  parameters that returns what comes after the arrow. JS calls it once per tick to get the list
-  of objects.
-  - `Game.constructionSites` holds your construction sites, in all rooms, in this form:
-    `{ "id1": site1, "id2": site2 }`.
-  - `Object.values(...)` takes only the values, in a list: `[site1, site2]`.
-  - The order of this list is what becomes the position in Rust: `site1` will be
-    `world.construction_sites[0]`.
-- `write: writeConstructionSite` is the function that writes **one** record. JS calls it once for
-  every object of the list. Most sections have it right there, as `write: (c, w, s) => { ... }`;
-  this one instead uses a function written higher up in the file, because the construction sites
-  of the other players (`hostile_construction_sites`) have the same fields.
+Most sections have their `write` right there, as `write: (c, w, s) => { ... }`; this one uses
+`writeConstructionSite`, written higher up in the file, because the construction sites of the other
+players (`hostile_construction_sites`) have the same fields.
 
 This step alone is already enough to have `world.construction_sites` with the `id` and the `pos`
 of every site, the fields that are on from the start. If you only need the position, you can
@@ -188,19 +184,11 @@ function writeConstructionSite(cs, w, s) {
 }
 ```
 
-Line by line:
-
-- `function writeConstructionSite(cs, w, s)` has three parameters:
-  - `cs` is the construction site to write (`cs` stands for *construction site*);
-  - `w` writes one value in the record;
-  - `s` puts a text in the text table and returns its position.
-- `w(s(cs.id))`: puts the id in the table and writes its position. **1 value.**
-- `pos(cs.pos, w, s)`: `pos` is a function you find at the start of the file. It writes x, y and
-  the room name. **3 values.**
-- `w(num(cs.progress))`: the work already done on the site. **1 value.**
-- `w(num(cs.progressTotal))`: the work needed in total to finish it. **1 value.**
-- `num(...)` turns what the game gives into a number that `w` accepts: a whole number from 0 up.
-  If the game gives nothing (`undefined`), it becomes 0.
+`writeConstructionSite` writes the record of one construction site, `cs`: `w` writes one value in
+the record, and `s` puts a text in the text table and gives its position. The record starts with the
+id (1 value) and the position, which `pos` writes as x, y and room (3 values). Now it also has the
+work done and the work needed in total, 1 value each: 6 values in all. `num(...)` turns what the
+game gives into a whole number from 0 up, and something missing (`undefined`) into 0.
 
 The names `progress` and `progressTotal` are the ones of the official `ConstructionSite`
 documentation. The other lines stay comments: those fields are not sent.
@@ -217,16 +205,18 @@ lines in the file already do it. To read them:
 | true/false | `w(condition ? 1 : 0)` | 1 | `bool` | `r.bool()` |
 | a position | `pos(object.pos, w, s)` | 3 | `Pos<'a>` | `r.pos()` |
 | a list (a store, a body...) | `w(s(storeText(...)))` | 1 | `Store<'a>`, `Body<'a>`... | `Store(r.str())` |
+| a big number (credits, GCL) | `big(number, w)` | 2 | `u64` | `r.u64()` |
 
 `condition ? 1 : 0` means "1 if the condition is true, otherwise 0". Lists are explained in
-[Lists: store, body and others](#lists-store-body-and-others).
+[Lists: store, body and others](#lists-store-body-and-others). `big` is for the few numbers that
+can go beyond 4294967295, such as the progress of your GCL: it writes them as two values.
 
 ---
 
 ## Step 3: the fields in the type
 
-Now Rust must know that a construction site has these two fields too. Open `src/world.rs` and
-look for `pub struct ConstructionSite`.
+Now Rust must know that a construction site has these two fields too. Open
+`src/world/objects.rs` and look for `pub struct ConstructionSite`.
 
 **Before:**
 
@@ -270,20 +260,12 @@ pub struct ConstructionSite<'a> {
 }
 ```
 
-Line by line:
-
-- `pub struct ConstructionSite<'a> { ... }` defines the type: a group of named fields. `pub`
-  means "public": other files can use it too, like your systems.
-- Right above it there is `#[derive(Debug, Clone, Default)]`, which asks Rust to write three
-  abilities by itself: `Debug` lets you print a construction site with `{:?}` (as in example 03),
-  `Clone` lets you copy it with `.clone()`, `Default` builds one with every field empty (0, `""`,
-  `false`): you will need it [in the tests](#your-tests-and-default).
-- `/// Work done.` is a documentation comment: it describes the field that comes right after it.
-- One field for every value written by JS, **in the same order**:
-  - `id: &'a str` is a text (the id of the site);
-  - `pos: Pos<'a>` is a position: x, y and room;
-  - `progress: u32` and `progress_total: u32` are whole numbers from 0 up. In Rust names are
-    written with an underscore: `progressTotal` becomes `progress_total`.
+The type has one field for every value JS writes, **in the same order**: the id is a text
+(`&'a str`), the position a `Pos`, the work done and the total work are `u32`, whole numbers from 0
+up. In Rust names use an underscore, so `progressTotal` becomes `progress_total`. The `///` lines
+become the documentation of the fields. Right above the type, `#[derive(Debug, Clone, Default)]`
+lets you print a site with `{:?}`, copy it with `.clone()` and build an empty one, which you will
+need [in the tests](#your-tests-and-default).
 
 ### What `'a` is
 
@@ -301,7 +283,7 @@ For you there are two practical consequences:
 
 ## Step 4: reading the fields
 
-Now open `src/protocol.rs` and look for `impl<'a> Decode<'a> for ConstructionSite<'a>`.
+In the same file, right below the type, there is `impl<'a> Decode<'a> for ConstructionSite<'a>`.
 
 **Before:**
 
@@ -341,18 +323,10 @@ impl<'a> Decode<'a> for ConstructionSite<'a> {
 }
 ```
 
-Line by line:
-
-- `impl<'a> Decode<'a> for ConstructionSite<'a>`: "here is how a `ConstructionSite` is read from
-  the snapshot". `Decode` is a trait, like `System` in example 01: an ability with functions to
-  write.
-- `fn decode(r: &mut Reader<'_, 'a>) -> Self`: `r` is the **reader**. It keeps track of where it
-  got to in the row of numbers, and every read moves it forward. `-> Self` means "returns a value
-  of the type itself", that is a `ConstructionSite`.
-- `ConstructionSite { ... }` builds the construction site, one field at a time:
-  - `id: r.str()` reads 1 value and looks it up in the text table;
-  - `pos: r.pos()` reads 3 values: x, y and the room name;
-  - `progress: r.u32()` and `progress_total: r.u32()` read 1 number each.
+`decode` builds a `ConstructionSite` by reading the snapshot, one field at a time. `r` is the
+**reader**: it keeps track of where it got to in the row of numbers, and every read moves it
+forward. `r.str()` reads 1 value and looks it up in the text table, `r.pos()` reads 3 values (x, y
+and room), and `r.u32()` reads one number.
 
 Rust runs these lines from top to bottom, so **the order of the lines is the order of
 reading**, and it is the same as the `w(...)` of step 2. That is why you uncomment the lines
@@ -387,9 +361,8 @@ if world.time.is_multiple_of(20) {
 }
 ```
 
-- `for site in &world.construction_sites` goes through the list. `&` means it looks at it
-  without taking it: after the loop the list can still be used.
-- Every 20 ticks, the console shows one line per construction site, for example `5f3a...: 100/300`.
+Every 20 ticks the console shows one line per construction site, with its id, the work done and the
+total work, for example `5f3a...: 100/300`.
 
 Once you have seen that it works, remove the print.
 
@@ -420,12 +393,11 @@ if c.pos.in_range_to(&world.construction_sites[k].pos, 3) {
 }
 ```
 
-It is the same pattern as the controller in example 01:
-
-- it looks for the closest construction site in the same room; if there is none, it skips the creep;
-- `creep::build(me, site)` is the game's `creep.build(site)`. It works up to distance 3. Every
-  `WORK` part adds 5 work to the site every tick, and uses 5 of the creep's energy;
-- if it is farther than 3, the creep walks to the site and stops at distance 3.
+It is the same pattern as the controller in example 01. The creep looks for the closest construction
+site in its room (if there is none, it is skipped). If the site is within 3 tiles, the creep builds
+it: `creep::build` is the game's `creep.build(site)`, and every `WORK` part adds 5 work to the site
+every tick, using 5 of the creep's energy. Otherwise the creep walks to the site and stops at
+distance 3.
 
 Two things to know:
 
@@ -450,15 +422,16 @@ with the small types of `src/world/lists.rs`:
 | `Effects` | `"6:3:20"` | `effects.get(Power::OperateExtension.value())` gives the effect, if it is there |
 | `Powers` | `"1:2:0"` | `powers.get(Power::GenerateOps)` gives level and cooldown |
 | `Directions` | `"1,3"` | `directions.iter()` gives `Direction::Top`, then `Direction::Right` |
+| `ShardLimits` | `"shard0:20,shard3:10"` | `limits.get("shard3")` gives 10 |
 
-A list field is turned on like the others, in the three places. For example the `store` of
-containers (after turning on the `containers` section, as in step 1):
+A list field is turned on like the others. For example the `store` of containers (after turning
+on the `containers` section, as in step 1):
 
 | File | The line to uncomment |
 |---|---|
 | `js_src/protocol.js` | `w(s(storeText(ct.store))); // store` |
-| `src/world.rs` | `pub store: Store<'a>,` (and its description above) |
-| `src/protocol.rs` | `store: Store(r.str()),` |
+| `src/world/objects.rs`, in `pub struct Container` | `pub store: Store<'a>,` (and its description above) |
+| `src/world/objects.rs`, in its `Decode` | `store: Store(r.str()),` |
 
 Then, in a system:
 
@@ -469,16 +442,16 @@ for ct in &world.containers {
 }
 ```
 
-`ResourceType`, `Part`, `Power` and `Direction` come from `crate::api`: add them to the `use`
-lines at the start of the file, as you did with `Part` in example 01.
+`ResourceType`, `Part`, `Power` and `Direction` are in the prelude: with `use crate::prelude::*;`
+at the start of the file you already have them.
 
 ---
 
 ## All the sections
 
 Every section is a list of `World`, of the type in the second column. To see which fields a type
-has, open `src/world.rs`: every type lists all of them, those that are off as comments with a
-short description. The comments at the start of `js_src/protocol.js` sum up the switches.
+has, open `src/world/objects.rs`: every type lists all of them, those that are off as comments
+with a short description. The comments at the start of `js_src/protocol.js` sum up the switches.
 
 | Section (`world.` ...) | Type | What it holds | At the start |
 |---|---|---|---|
@@ -521,14 +494,43 @@ short description. The comments at the start of `js_src/protocol.js` sum up the 
 | `power_creeps` | `PowerCreep` | your power creeps (`Game.powerCreeps`), spawned or not | off |
 | `hostile_power_creeps` | `PowerCreep` | the power creeps of other players in the visible rooms | off |
 | `rooms` | `Room` | the visible rooms (`Game.rooms`) | off |
+| `account` | `Account` | your account: GCL, GPL, shard, credits, pixels, CPU unlock | off |
+| `market_orders` | `MarketOrder` | your market orders (`Game.market.orders`) | off |
+| `incoming_transactions` | `Transaction` | your last 100 incoming transactions | off |
+| `outgoing_transactions` | `Transaction` | your last 100 outgoing transactions | off |
 
-Two things to know:
+Things to know:
 
 - A number the game does not give becomes 0, and a text becomes `""`. For example
   `reservation_ticks_to_end` of a controller is 0 if nobody reserved it.
 - Types and strings such as `structure_type` or `mineral_type` are texts as the game writes them.
-  Compare them with the enums of `crate::api`, for example
+  Compare them with the enums of the prelude, for example
   `site.structure_type == StructureType::Road.value()`.
+- Your structures also have the `is_active` field (off): `false` when the room level is too low
+  to use that structure. It calls the game's `isActive()`, which costs more CPU than the other
+  fields.
+- Times in real time (not in ticks) are in seconds since 1970, such as `sign_datetime`.
+- Not in the snapshot: the terrain of the rooms, the event log (`room.getEventLog`) and the
+  orders of the other players on the market. They are big data, too heavy to send every tick.
+
+### Your account and the market
+
+`account` is a list with **one** record: `world.account.first()` gives it, if the section is on.
+
+```rust
+if let Some(account) = world.account.first() {
+    log!("shard {}", account.shard_name);
+}
+```
+
+When the section is on, this prints the name of the shard; when it is off, `first()` gives `None`
+and nothing is printed. `shard_name` is on from the start: the other fields (`gcl_level`,
+`credits_milli`, `resources`...) are turned on like any other field.
+
+Credits and prices have decimals (an energy can cost 0.5 credits), but the snapshot carries only
+whole numbers. So they arrive multiplied by 1000, in the fields whose name ends in `_milli`:
+`credits_milli: 1500` means 1.5 credits, `price_milli: 500` means 0.5. To get credits back:
+`account.credits_milli as f64 / 1000.0`.
 
 ---
 
@@ -547,7 +549,7 @@ let bob = Creep {
 ```
 
 after you turn on a field of `Creep` (for example `hits`) the test no longer compiles:
-``missing field `hits` in initializer of `world::Creep<'_>` ``. Every field must have a value.
+``missing field `hits` in initializer of `objects::Creep<'_>` ``. Every field must have a value.
 Add `..Default::default()` as the last line, as you already do with `World` in example 01: it
 means "all the other fields with their empty value" (0, `""`, `false`).
 
@@ -562,21 +564,24 @@ let bob = Creep {
 };
 ```
 
-The starter's tests (at the bottom of `src/protocol.rs`) do not need it: they keep working
+The starter's tests (in `src/engine_not_touch/protocol.rs`) do not need it: they keep working
 whatever fields you turn on.
 
 ## If the game adds something new
 
-Everything the game has today is already in the starter. If an update of the game adds:
+Every kind of object the game has today is already in the starter. If an update of the game adds:
 
-- **a field** to an object: add it in the three places of [the two switches](#the-two-switches),
-  at the end of the list of fields, in the same position in all three;
+- **a field** to an object: add it in the three lines of [the two switches](#the-two-switches),
+  at the end of the list of fields, in the same position in JS, in the type and in the `Decode`;
 - **a new kind of object**: add a section. Copy an existing one, for example `flags`, and change
-  the names. The places are: the entry in `SECTIONS` (`js_src/protocol.js`); in `src/world.rs`
-  the type, the field in `World`, the entry in `Section`, in `Section::ALL` and in
-  `Section::key`, and the name in `impl_has_pos!` if the type has a `pos`; in `src/protocol.rs`
-  the `Decode` and the line in `decode()`. Put it at the end of every list, so the order stays
-  the same everywhere. If you forget a place, the compiler or Rust's checks tell you which.
+  the names. The places are: the entry in `SECTIONS` (`js_src/protocol.js`); in
+  `src/world/objects.rs` the type and its `Decode`; in `src/world/mod.rs` the field in `World`,
+  its line in `World::read`, the entry in `Section`, in `Section::ALL` and in `Section::key`, and
+  the name in `impl_has_pos!` if the type has a `pos`. Put it at the end of every list, so the
+  order stays the same everywhere. If you forget a place, the compiler or Rust's checks tell you
+  which.
+
+The files in `src/engine_not_touch/` never change.
 
 ---
 
@@ -589,12 +594,12 @@ several errors at once: look at the first one.
 
 | The message contains | What is missing |
 |---|---|
-| ``struct `world::ConstructionSite<'_>` has no field named `progress` `` | step 3: the field in the type (`src/world.rs`) |
-| ``missing field `progress` in initializer of `world::ConstructionSite<'_>` `` | step 4: the field in the `Decode` (`src/protocol.rs`) |
-| ``no field `progress` on type `&world::ConstructionSite<'_>` `` | your system uses a field that is still off: turn it on (steps 2–4) |
-| ``missing field `hits` in initializer of `world::Creep<'_>` `` in one of your tests | `..Default::default()`, see [Your tests and `Default`](#your-tests-and-default) |
+| ``struct `objects::ConstructionSite<'_>` has no field named `progress` `` | step 3: the field in the type |
+| ``missing field `progress` in initializer of `objects::ConstructionSite<'_>` `` | step 4: the field in the `Decode`, below the type |
+| ``no field `progress` on type `&objects::ConstructionSite<'_>` `` | your system uses a field that is still off: turn it on (steps 2–4) |
+| ``missing field `hits` in initializer of `objects::Creep<'_>` `` in one of your tests | `..Default::default()`, see [Your tests and `Default`](#your-tests-and-default) |
 
-`world::` in front of a name only tells the file where it is (`src/world.rs`).
+`objects::` in front of a name only tells the file where it is (`src/world/objects.rs`).
 
 ### Errors in the game: Rust and JS do not agree
 
@@ -604,8 +609,8 @@ and then a sentence that says what is wrong. For example, if you turn on the fie
 but not in Rust:
 
 ```text
-Rust panic at src\protocol.rs:796:31:
-snapshot error (section "construction_sites", record 0): JS writes 6 values per record but Rust reads 4. `write` in js_src/protocol.js and `Decode` in src/protocol.rs must read the same fields
+Rust panic at src\world\mod.rs:246:35:
+snapshot error (section "construction_sites", record 0): JS writes 6 values per record but Rust reads 4. `write` in js_src/protocol.js and `Decode` in src/world/objects.rs must read the same fields
 ```
 
 (The numbers after the file name are the line and the column: in your file they may differ.)
@@ -671,9 +676,9 @@ id, you can give it an order without any section, with `ObjRef::id(id)` (see
 - A section is a list of objects of the same kind, written by JS as numbers and read by Rust in
   the same order. All the sections of the game are already there: you turn them on with
   `enabled: true` in `js_src/protocol.js`.
-- A field is turned on by removing `// ` in three places: `js_src/protocol.js` (JS writes it),
-  `src/world.rs` (the field of the type) and `src/protocol.rs` (Rust reads it). Do not move the
-  lines: their order is the order of reading.
+- A field is turned on by removing `// ` in two files: `js_src/protocol.js` (JS writes it) and
+  `src/world/objects.rs`, in the type and in its `Decode` right below (Rust reads it). Do not
+  move the lines: their order is the order of reading.
 - Lists (store, body, effects...) travel as text and are read with `Store`, `Body` and the other
   types of `src/world/lists.rs`.
 - Texts are `&'a str` and are valid only for the tick: to remember them, save them as `String`.

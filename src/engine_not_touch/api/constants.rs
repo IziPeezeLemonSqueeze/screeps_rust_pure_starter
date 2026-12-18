@@ -4,7 +4,7 @@
 //! (<https://github.com/screeps/common/blob/master/lib/constants.js>).
 //! Do not edit by hand: values must stay identical to the game's.
 
-use crate::intent::Arg;
+use crate::engine_not_touch::intent::Arg;
 
 /// Body part (`BODYPART_COST` gives the price).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

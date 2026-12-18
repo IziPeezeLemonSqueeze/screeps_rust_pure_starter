@@ -1,6 +1,6 @@
 //! `ConstructionSite` actions: <https://docs.screeps.com/api/#ConstructionSite>.
 
-use crate::intent::{Intent, ObjRef};
+use crate::engine_not_touch::intent::{Intent, ObjRef};
 
 /// `constructionSite.remove()`: remove the construction site.
 /// <https://docs.screeps.com/api/#ConstructionSite.remove>

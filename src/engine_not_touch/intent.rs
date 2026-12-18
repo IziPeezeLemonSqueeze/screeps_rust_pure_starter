@@ -3,7 +3,7 @@
 //! An intent is "call `method` on `target` with `args`". JS runs it as
 //! `target[method](...args)` without knowing what it means, so a new action
 //! needs no JS change. Ready-made intents for every action of the official API
-//! are in `crate::api`.
+//! are in `crate::engine_not_touch::api`.
 //!
 //! Wire format, one intent after the other (all values are u32):
 //!
@@ -313,7 +313,7 @@ impl Encoder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::encode;
+    use crate::engine_not_touch::protocol::encode;
 
     #[test]
     fn encodes_every_kind_of_argument() {

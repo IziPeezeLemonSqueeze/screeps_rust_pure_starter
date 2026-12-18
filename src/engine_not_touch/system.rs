@@ -3,12 +3,12 @@
 use std::collections::HashSet;
 
 use crate::{
-    intent::{Intent, ObjRef},
-    state::BotState,
+    bot::state::BotState,
+    engine_not_touch::intent::{Intent, ObjRef},
     world::World,
 };
 
-/// A piece of bot logic. List it in `systems::ALL`.
+/// A piece of bot logic. List it in `ALL` (src/bot/mod.rs).
 pub trait System {
     fn run(&self, ctx: &mut Ctx);
 }

@@ -1,7 +1,7 @@
 //! `Game` actions: <https://docs.screeps.com/api/#Game>.
 //! They act on your account, not on an object: no target argument.
 
-use crate::intent::{Intent, ObjRef};
+use crate::engine_not_touch::intent::{Intent, ObjRef};
 
 /// `Game.notify(message, [groupInterval])`: send a message to your profile email.
 /// `group_interval` (minutes) groups messages into one email. <https://docs.screeps.com/api/#Game.notify>
@@ -15,7 +15,7 @@ pub fn notify(message: &str, group_interval: Option<u32>) -> Intent {
 
 /// `Game.cpu`: <https://docs.screeps.com/api/#Game.cpu>.
 pub mod cpu {
-    use crate::intent::{Arg, Intent, ObjRef};
+    use crate::engine_not_touch::intent::{Arg, Intent, ObjRef};
 
     fn cpu() -> ObjRef {
         ObjRef::path(&["Game", "cpu"])
@@ -47,8 +47,8 @@ pub mod cpu {
 /// `Game.market`: <https://docs.screeps.com/api/#Game.market>.
 pub mod market {
     use crate::{
-        api::constants::{OrderType, ResourceType},
-        intent::{Intent, ObjRef, Opts},
+        engine_not_touch::api::constants::{OrderType, ResourceType},
+        engine_not_touch::intent::{Intent, ObjRef, Opts},
     };
 
     fn market() -> ObjRef {
@@ -117,7 +117,7 @@ pub mod market {
 
 /// `Game.shard`: <https://docs.screeps.com/api/#Game.shard>.
 pub mod shard {
-    use crate::intent::{Intent, ObjRef};
+    use crate::engine_not_touch::intent::{Intent, ObjRef};
 
     /// `Game.shard.activateAccess()`: access the current restricted shard for 30 more days,
     /// using one access key. <https://docs.screeps.com/api/#Game.shard.activateAccess>

@@ -1,11 +1,11 @@
 //! Lists that JS sends as one text field, such as a store: `"energy:300,H:500"`.
 //!
 //! Each type below holds that text and reads it only when you ask. JS writes the
-//! text with `storeText`, `bodyText`, `effectsText`, `powersText` and `directionsText`
-//! in js_src/protocol.js. Items the game has but Rust does not know (a resource
+//! text with `storeText`, `bodyText`, `effectsText`, `powersText`, `directionsText`
+//! and `shardLimitsText` in js_src/protocol.js. Items the game has but Rust does not know (a resource
 //! added by a game update, say) are skipped.
 
-use crate::api::{Direction, Part, Power, ResourceType};
+use crate::engine_not_touch::api::{Direction, Part, Power, ResourceType};
 
 /// The items of `text` ("a:1,b:2"), each split at ':'.
 fn items<'a>(text: &'a str) -> impl Iterator<Item = std::str::Split<'a, char>> + 'a {
@@ -160,6 +160,24 @@ impl<'a> Directions<'a> {
     }
 }
 
+/// The CPU limit of every shard (`Game.cpu.shardLimits`), such as `"shard0:20,shard3:10"`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ShardLimits<'a>(pub &'a str);
+
+impl<'a> ShardLimits<'a> {
+    /// The CPU limit of `shard`, 0 if it is not listed.
+    pub fn get(self, shard: &str) -> u32 {
+        self.iter()
+            .find(|(name, _)| *name == shard)
+            .map_or(0, |(_, cpu)| cpu)
+    }
+
+    /// Every shard with its CPU limit.
+    pub fn iter(self) -> impl Iterator<Item = (&'a str, u32)> + 'a {
+        items(self.0).filter_map(|mut item| Some((item.next()?, number(item.next()))))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,5 +231,13 @@ mod tests {
         let dirs: Vec<_> = Directions("1,3").iter().collect();
         assert_eq!(dirs, [Direction::Top, Direction::Right]);
         assert_eq!(Directions("").iter().count(), 0);
+    }
+
+    #[test]
+    fn shard_limits_by_name() {
+        let limits = ShardLimits("shard0:20,shard3:10");
+        assert_eq!(limits.get("shard3"), 10);
+        assert_eq!(limits.get("shard9"), 0);
+        assert_eq!(limits.iter().count(), 2);
     }
 }

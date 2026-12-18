@@ -172,8 +172,8 @@ modi per indicarlo, e tutti indicano "quell'oggetto lì":
 Un **system** è un pezzo del bot che gira a ogni tick e si occupa di una cosa sola. Per
 esempio "fai lavorare i worker", "crea i creep che mancano", "fai sparare le torri".
 
-- Ogni system sta in un suo file dentro `src/systems/`.
-- Per farlo girare va aggiunto alla lista `ALL` in `src/systems/mod.rs`.
+- Ogni system sta in un suo file dentro `src/bot/`.
+- Per farlo girare va aggiunto alla lista `ALL` in `src/bot/mod.rs`.
 - I system girano nell'ordine di `ALL`, uno dopo l'altro.
 
 Dentro un system hai `ctx`, il contesto del tick, con tre cose:
@@ -187,7 +187,7 @@ Dentro un system hai `ctx`, il contesto del tick, con tre cose:
 ### BotState: la memoria
 
 Lo snapshot si perde alla fine di ogni tick. Quello che il bot deve ricordare (per esempio
-"Bob è un defender") va in `BotState`, nel file `src/state.rs`.
+"Bob è un defender") va in `BotState`, nel file `src/bot/state.rs`.
 
 - Nello starter `BotState` è vuoto: i campi li aggiungi tu (lo fa l'esempio 02).
 - Le chiavi sono nomi o `id`, mai posizioni nelle liste.
@@ -197,7 +197,7 @@ Lo snapshot si perde alla fine di ogni tick. Quello che il bot deve ricordare (p
 
 ### Le tre cose, insieme
 
-Questo pezzo di codice mostra le tre cose nello stesso ciclo. Gli esempi lo spiegano riga per riga.
+Questo pezzo di codice mostra le tre cose nello stesso ciclo. Ogni esempio è costruito così.
 
 ```rust
 for (i, c) in ctx.world.creeps.iter().enumerate() {
@@ -217,12 +217,13 @@ for (i, c) in ctx.world.creeps.iter().enumerate() {
 
 | File | Cosa ci scrivi | Quando |
 |---|---|---|
-| `src/systems/*.rs` | i tuoi system | sempre |
-| `src/systems/mod.rs` | la lista `ALL` dei system | quando aggiungi o togli un system |
-| `src/state.rs` | la memoria del bot | quando il bot deve ricordare qualcosa |
-| `js_src/protocol.js`, `src/world.rs`, `src/protocol.rs` | i dati nello snapshot | solo per accendere dati spenti (esempio 05) |
+| `src/bot/*.rs` | i tuoi system | sempre |
+| `src/bot/mod.rs` | la lista `ALL` dei system | quando aggiungi o togli un system |
+| `src/bot/state.rs` | la memoria del bot | quando il bot deve ricordare qualcosa |
+| `js_src/protocol.js`, `src/world/objects.rs` | i dati nello snapshot | solo per accendere dati spenti (esempio 05) |
 
-Tutti gli altri file sono gli strumenti dello starter: non serve modificarli.
+Tutti gli altri file sono gli strumenti dello starter, quasi tutti in `src/engine_not_touch/`
+("motore, non toccare"): non serve modificarli.
 
 ---
 

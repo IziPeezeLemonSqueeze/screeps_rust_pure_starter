@@ -9,8 +9,9 @@ One rule: **Rust decides, JS executes.**
 - Rust makes every decision and returns a list of *intents*: method calls to make.
 - JS runs the intents without interpreting them. It holds no game logic.
 
-The starter is **not a bot**: `systems::ALL` is empty and no creep moves. It gives you the tools
-to write your own, and [step-by-step examples](#examples) that build a small bot from zero.
+The starter is **not a bot**: `ALL` in `src/bot/mod.rs` is empty and no creep moves. It gives
+you the tools to write your own, and [step-by-step examples](#examples) that build a small bot
+from zero.
 
 Based on [rustyscreeps/screeps-starter-rust](https://github.com/rustyscreeps/screeps-starter-rust):
 same build, same deploy. It does not use the `screeps-game-api` crate.
@@ -43,15 +44,16 @@ own computer.
 
 ## What you get
 
-- **The whole game in the snapshot, off until you need it.** Every structure and object of the
-  game (39 sections) and every field are already written in JS and in Rust. A section is turned on
-  with `enabled: true`, a field by uncommenting it: you pay CPU only for what you use.
+- **Every game object in the snapshot, off until you need it.** Every structure and object of
+  the game, your account and your market orders (43 sections), with every field, are already
+  written in JS and in Rust. A section is turned on with `enabled: true`, a field by
+  uncommenting it: you pay CPU only for what you use.
 - **A checked snapshot.** Every tick Rust checks that JS and Rust agree on sections, order and
   record size. If they do not, the message says what differs and which file to fix.
 - **The whole action API in Rust.** One function for every action of the
-  [official API](https://docs.screeps.com/api/) (`src/api`), each documented with its JS call
-  and a link to the official docs. Game constants are Rust enums. Room and map visuals too,
-  for drawing debug info.
+  [official API](https://docs.screeps.com/api/) (`src/engine_not_touch/api`), each documented
+  with its JS call and a link to the official docs. Game constants are Rust enums. Room and map
+  visuals too, for drawing debug info.
 - **Generic intents.** A new action needs no JS change: an intent is "call this method on this
   object with these arguments".
 - **Readable errors.** Rust panics show file, line and the `log!` lines before them; failed
@@ -79,7 +81,7 @@ own computer.
 **Cons**
 
 - Rust sees only what is in the snapshot. Data that is off must be turned on, in JS and in Rust
-  ([example 05](docs/examples/eng/05-new-section.md) shows how).
+  ([example 05](docs/examples/eng/05-turn-on-game-data.md) shows how).
 - No read-only game calls from Rust: no `find`, `lookAt`, `PathFinder`, `Game.map`. You
   compute from the snapshot, or turn on a section.
 - The result of an action (`ERR_NOT_IN_RANGE`...) does not come back to Rust: you check the
@@ -142,11 +144,7 @@ A system is a struct that implements `System`. It reads `ctx.world`, acts with `
 remembers in `ctx.state`:
 
 ```rust
-use crate::{
-    api::creep,
-    engine::{Ctx, System},
-    world::Section,
-};
+use crate::prelude::*;
 
 pub struct Hello;
 
@@ -160,7 +158,8 @@ impl System for Hello {
 }
 ```
 
-Then list it in `src/systems/mod.rs`:
+`use crate::prelude::*;` brings in everything a system needs: the world, the actions, the game
+constants. Then list the system in `src/bot/mod.rs`:
 
 ```rust
 pub const ALL: &[&dyn System] = &[&hello::Hello];
@@ -180,24 +179,29 @@ knowledge. Start from 00.
 | 02 | [State and roles](docs/examples/eng/02-state-and-roles.md) | [Stato e ruoli](docs/examples/ita/02-stato-e-ruoli.md) | `BotState`, roles, spawning with bodies and names |
 | 03 | [State machine](docs/examples/eng/03-state-machine.md) | [Macchina a stati](docs/examples/ita/03-macchina-a-stati.md) | tasks kept in the state, ids instead of indexes |
 | 04 | [Defense](docs/examples/eng/04-defense.md) | [Difesa](docs/examples/ita/04-difesa.md) | towers, defenders, order and priority of systems |
-| 05 | [More data](docs/examples/eng/05-new-section.md) | [Più dati](docs/examples/ita/05-nuova-sezione.md) | turning on sections and fields of the snapshot, lists such as stores and bodies |
+| 05 | [Turning on game data](docs/examples/eng/05-turn-on-game-data.md) | [Accendere i dati del gioco](docs/examples/ita/05-accendere-i-dati-del-gioco.md) | turning on sections and fields of the snapshot, lists such as stores and bodies, your account |
 
 ---
 
 ## Project layout
 
 ```text
-src/systems/     your bot: one System per file, listed in ALL
-src/state.rs     BotState: what your bot remembers
-src/api/         one function per action of the official API
-src/world.rs     the data of this tick (World, Section, Pos, closest)
-src/world/       lists.rs: Store, Body and the other list fields
-js_src/          the bridge: snapshot, intents, loader, persistence
-docs/            reference and examples
+src/bot/                your bot: one System per file, listed in ALL (mod.rs)
+src/bot/state.rs        BotState: what your bot remembers
+src/world/              the data of this tick
+  mod.rs                World, Section, Pos, closest
+  objects.rs            one type per game object (Creep, Spawn...) with its Decode
+  lists.rs              Store, Body and the other list fields
+src/engine_not_touch/   the machinery: you do not need to change it
+  api/                  one function per action of the official API
+  prelude.rs            what `use crate::prelude::*;` brings in
+  protocol.rs, intent.rs, system.rs, wasm.rs, log.rs
+js_src/                 the bridge: snapshot, intents, loader, persistence
+docs/                   reference and examples
 ```
 
-You write the bot in `src/systems/` and `src/state.rs`. You touch `js_src/protocol.js`,
-`src/world.rs` and `src/protocol.rs` only to turn on more data from the game.
+You write the bot in `src/bot/`. You touch `js_src/protocol.js` and `src/world/objects.rs` only
+to turn on more data from the game.
 
 ## Documentation
 
@@ -215,8 +219,9 @@ API documentation.
   (MIT). Thanks to its authors and to the [rustyscreeps](https://github.com/rustyscreeps)
   community.
 - [screeps/common](https://github.com/screeps/common/blob/master/lib/constants.js): the game
-  constants in `src/api/constants.rs` are generated from its constants file.
-- [Screeps documentation](https://docs.screeps.com/api/): the source for every function in `src/api`.
+  constants in `src/engine_not_touch/api/constants.rs` are generated from its constants file.
+- [Screeps documentation](https://docs.screeps.com/api/): the source for every function in
+  `src/engine_not_touch/api`.
 
 ## License
 

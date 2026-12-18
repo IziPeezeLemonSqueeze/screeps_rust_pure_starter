@@ -21,7 +21,7 @@ I defender per ora restano fermi: imparano a combattere nell'esempio 04.
 Per ogni creep `world.creeps` dice nome, posizione ed energia. Non dice "questo è un
 defender", e alla fine del tick tutto viene dimenticato.
 
-Per ricordare le cose tra un tick e l'altro c'è `BotState`, nel file `src/state.rs`
+Per ricordare le cose tra un tick e l'altro c'è `BotState`, nel file `src/bot/state.rs`
 (vedi [00 · Concetti](00-concetti.md), "BotState: la memoria"). Ci salveremo il ruolo di
 ogni creep, usando il suo nome come chiave.
 
@@ -32,16 +32,16 @@ Come protezione in più, il ruolo lo scriviamo anche nel nome del creep: `worker
 
 | Pezzo | File | Cosa fa |
 |---|---|---|
-| la memoria | `src/state.rs` | per ogni nome di creep, ricorda il suo ruolo |
-| `Bookkeeping` (contabilità) | `src/systems/bookkeeping.rs` | tiene in ordine la memoria: toglie i creep morti, aggiunge quelli che mancano |
-| `Spawns` | `src/systems/spawns.rs` | decide quale ruolo creare e con che corpo |
-| `Harvesters`, modificato | `src/systems/harvesters.rs` | non crea più creep (ora lo fa `Spawns`) e comanda solo i worker |
+| la memoria | `src/bot/state.rs` | per ogni nome di creep, ricorda il suo ruolo |
+| `Bookkeeping` (contabilità) | `src/bot/bookkeeping.rs` | tiene in ordine la memoria: toglie i creep morti, aggiunge quelli che mancano |
+| `Spawns` | `src/bot/spawns.rs` | decide quale ruolo creare e con che corpo |
+| `Harvesters`, modificato | `src/bot/harvesters.rs` | non crea più creep (ora lo fa `Spawns`) e comanda solo i worker |
 
 ---
 
 ## Il codice, pezzo per pezzo
 
-### 1. La memoria: `src/state.rs`
+### 1. La memoria: `src/bot/state.rs`
 
 #### Gli `use`
 
@@ -51,9 +51,9 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 ```
 
-- `std` è la libreria standard di Rust: le cose che Rust ha già pronte. `HashMap` è spiegato qui sotto.
-- `serde` è una libreria (già inclusa nel progetto) che converte i dati in JSON e da JSON.
-  Serve a salvare la memoria nel memory segment e a ricaricarla.
+`HashMap` viene da `std`, la libreria standard di Rust. `serde` è una libreria, già inclusa nel
+progetto, che trasforma la memoria in JSON per salvarla nel memory segment, e di nuovo in Rust per
+ricaricarla.
 
 #### `BotState`
 
@@ -66,20 +66,15 @@ pub struct BotState {
 }
 ```
 
-- `pub struct BotState { ... }` è una `struct` con dei campi. Qui c'è un solo campo, `creeps`.
-- `HashMap<String, CreepMem>` è un **dizionario**: associa una **chiave** a un **valore**.
-  Qui la chiave è il nome del creep e il valore è la sua memoria (`CreepMem`). Con
-  `state.creeps.get("Bob")` trovi la memoria di Bob.
-- `String` è un testo che il programma possiede e può tenere quanto vuole. I nomi in `world`
-  invece sono `&str`, testi presi in prestito dallo snapshot, che spariscono a fine tick. La
-  memoria deve durare più di un tick, quindi usa `String`.
-- `#[derive(...)]` chiede a Rust di scrivere da solo alcune capacità standard del tipo:
-  - `Debug`: si può stampare per controllarlo;
-  - `Default`: ha un valore "vuoto" (qui: un dizionario vuoto);
-  - `Serialize`, `Deserialize`: si può convertire in JSON e ricostruire dal JSON.
-- `#[serde(default)]`: se nel JSON salvato manca un campo, usa il suo valore vuoto. È quello
-  che permette di aggiungere campi nuovi senza perdere la memoria salvata (lo vedrai nell'esempio 03).
-- Le righe con `///` sono commenti di documentazione, come `//!` ma per la riga sotto.
+`BotState` è tutta la memoria del bot. Per ora contiene solo `creeps`, un `HashMap`: un dizionario
+che associa una chiave a un valore, qui il nome di ogni creep a quello che quel creep deve
+ricordare. `state.creeps.get("Bob")` trova la memoria di Bob. Le chiavi sono `String`, testi che il
+programma possiede e può tenere: la memoria deve durare più del tick, mentre i nomi in `world` sono
+`&str` presi in prestito dallo snapshot, e spariscono alla fine del tick.
+
+La riga `derive` dà al tipo alcune capacità standard: si può stampare, ha un valore vuoto e si può
+trasformare in JSON e viceversa. `#[serde(default)]` permette di caricare una memoria salvata da una
+versione precedente del bot anche quando manca un campo: lo vedrai nell'esempio 03.
 
 #### `CreepMem`: la memoria di un creep
 
@@ -96,15 +91,10 @@ impl CreepMem {
 }
 ```
 
-- Per ora un creep ricorda solo il suo ruolo, nel campo `role`.
-- `Clone` (nel `derive`) permette di farne una copia con `.clone()`.
-- `impl CreepMem { ... }` aggiunge delle funzioni al tipo `CreepMem`.
-- `pub fn new(role: Role) -> Self` è una funzione che costruisce una `CreepMem`. Si usa così:
-  `CreepMem::new(Role::Worker)`. `-> Self` vuol dire "restituisce un valore di questo stesso tipo".
-- `Self { role }` costruisce la struct: è un modo breve di scrivere `Self { role: role }`.
-  In Rust l'ultima espressione di una funzione, senza `;`, è il valore restituito.
-- Perché una funzione `new` invece di scrivere `CreepMem { role }` dappertutto? Nell'esempio
-  03 aggiungeremo un campo: basterà cambiare `new`, e il codice che la usa resterà uguale.
+Per ora un creep ricorda solo il suo ruolo. `CreepMem::new(Role::Worker)` costruisce la memoria di
+un creep nuovo. Usare `new` dappertutto, invece di scrivere `CreepMem { role }` a mano, torna utile
+nell'esempio 03: quando si aggiunge un campo, cambia solo `new`. `Clone` nel `derive` permette di
+copiarla con `.clone()`.
 
 #### `Role`: i ruoli
 
@@ -117,13 +107,10 @@ pub enum Role {
 }
 ```
 
-- `enum` crea un tipo che può essere **una sola** tra le scelte elencate. Un `Role` è o
-  `Role::Worker` o `Role::Defender`, niente altro.
-- Cosa aggiunge il `derive`:
-  - `Copy`: si copia da solo, come un numero, senza `.clone()`;
-  - `PartialEq`, `Eq`: si può confrontare con `==`;
-  - `Hash`: si può usare come chiave di un dizionario (serve in `Spawns`);
-  - `Default`, insieme a `#[default]` su `Worker`: il ruolo "vuoto" è `Worker`.
+`Role` è un `enum`: un tipo il cui valore può essere solo una tra le scelte elencate, qui
+`Role::Worker` o `Role::Defender`. Il `derive` permette di copiare un ruolo come un numero, di
+confrontarlo con `==` e di usarlo come chiave di un dizionario, cosa che serve a `Spawns`;
+`#[default]` fa di `Worker` il ruolo di default.
 
 #### Le funzioni di `Role`
 
@@ -147,19 +134,11 @@ impl Role {
 }
 ```
 
-- `ALL` è la lista di tutti i ruoli.
-- `prefix` restituisce la parola con cui inizia il nome dei creep di quel ruolo.
-  - `match self { ... }` sceglie in base al valore: per ogni caso possibile (`=>`) dice cosa
-    restituire. Rust controlla che tu abbia scritto tutti i casi: se aggiungi un ruolo e
-    dimentichi di aggiungerlo qui, non compila.
-  - `&'static str` è un testo scritto direttamente nel codice, che quindi esiste sempre.
-- `from_name` fa il contrario: da `"worker-1234-0"` ricava `Role::Worker`.
-  - `name.split('-')` taglia il testo a ogni `-`: `"worker"`, `"1234"`, `"0"`.
-  - `.next()` prende il primo pezzo. È un `Option`, perché il testo potrebbe essere vuoto.
-  - Il `?` finale vuol dire: "se è `None`, esci subito dalla funzione restituendo `None`".
-  - `Role::ALL.into_iter().find(|r| r.prefix() == prefix)` scorre tutti i ruoli e restituisce
-    il primo il cui prefisso è uguale al primo pezzo del nome. Anche `find` restituisce un
-    `Option`: `None` se nessun ruolo corrisponde, per esempio per un creep chiamato "Bob".
+`ALL` elenca tutti i ruoli. `prefix` dà la parola con cui inizia il nome dei creep di quel ruolo:
+`match` sceglie la risposta per ogni ruolo, e se aggiungi un ruolo e ti dimentichi di metterlo qui,
+il codice non compila. `from_name` fa il contrario: prende il pezzo del nome prima del primo `-` e
+cerca il ruolo con quel prefisso, quindi `"worker-1234-0"` dà `Some(Role::Worker)`, mentre un nome
+come `"Bob"` dà `None`. Il `?` esce subito dalla funzione, con `None`, se il nome è vuoto.
 
 ### 2. Bookkeeping: tenere in ordine la memoria
 
@@ -171,8 +150,7 @@ let world = ctx.world;
 let creeps = &mut ctx.state.creeps;
 ```
 
-`creeps` è una scorciatoia per `ctx.state.creeps`, cioè il dizionario della memoria. `&mut`
-perché lo modificheremo.
+`creeps` è un nome più corto per il dizionario della memoria, che questo system modifica (`&mut`).
 
 #### Togliere i creep morti
 
@@ -182,20 +160,12 @@ let alive: HashSet<&str> = world.creeps.iter().map(|c| c.name).collect();
 creeps.retain(|name, _| alive.contains(name.as_str()));
 ```
 
-- `HashSet` è un **insieme**: una raccolta senza doppioni, in cui chiedere "c'è questo
-  elemento?" è velocissimo. Come `HashMap`, viene dalla libreria standard: in cima al file
-  c'è `use std::collections::HashSet;`.
-- `world.creeps.iter().map(|c| c.name)` scorre i creep e trasforma ognuno nel suo nome.
-- `.collect()` raccoglie i risultati nel tipo scritto a sinistra, `HashSet<&str>`. Alla fine
-  `alive` è l'insieme dei nomi dei creep vivi.
-- `creeps.retain(|name, _| condizione)` tiene nel dizionario solo le voci per cui la condizione
-  è vera, e cancella le altre. Qui tiene solo i nomi che sono tra i vivi: i creep morti
-  spariscono dalla memoria.
-- `_` vuol dire "questo parametro non mi interessa" (è la memoria del creep).
-- `name.as_str()` trasforma la `String` in `&str`, per poterla cercare in `alive`.
-
-Un dettaglio: quando ordini di creare un creep al tick 100, al tick 101 quel creep è già in
-`world.creeps`, con `spawning` vero. Quindi la sua memoria non viene cancellata mentre nasce.
+Prima il bot costruisce `alive`, l'insieme (`HashSet`) dei nomi dei creep che sono nello snapshot;
+poi `retain` tiene nella memoria solo i nomi che sono in quell'insieme. Così la memoria di un creep
+morto viene cancellata, e i nomi vecchi non si accumulano. Un creep ordinato al tick 100 è già in
+`world.creeps` al tick 101, con `spawning` vero, quindi la sua memoria non viene cancellata mentre
+nasce. Come `HashMap`, `HashSet` viene dalla libreria standard: in cima al file c'è
+`use std::collections::HashSet;`.
 
 #### Aggiungere i creep senza memoria
 
@@ -209,17 +179,13 @@ for c in &world.creeps {
 }
 ```
 
-- `for c in &world.creeps` scorre i creep. Qui non serve la posizione, quindi niente `enumerate`.
-- `creeps.entry(chiave)` è il "posto" di quella chiave nel dizionario, che sia pieno o vuoto.
-  `c.name.to_owned()` copia il nome da `&str` a `String`, perché il dizionario tiene `String`.
-- `.or_insert_with(|| ...)`: se il posto è vuoto, lo riempie con il risultato della closure; se
-  c'è già una memoria, non fa niente. `||` è una closure senza parametri.
-- `Role::from_name(c.name).unwrap_or_default()`: il ruolo letto dal nome; se il nome non
-  contiene un ruolo conosciuto (`None`), usa il ruolo di default, `Worker`.
+Poi ogni creep senza memoria ne riceve una, con il ruolo scritto nel suo nome; se il nome non
+contiene un ruolo conosciuto, il creep diventa un `Worker`, il ruolo di default. I creep che hanno
+già una memoria restano come sono.
 
-Quando succede che un creep non abbia memoria? La memoria viene salvata ogni 10 tick. Se il
-bot si riavvia, riparte dall'ultimo salvataggio, e i creep nati dopo non ci sono. Oppure hai
-creato un creep a mano dall'interfaccia del gioco.
+Quando succede che un creep non abbia memoria? La memoria viene salvata ogni 10 tick: se il bot si
+riavvia, riparte dall'ultimo salvataggio, e i creep nati dopo non ci sono. Oppure hai creato un
+creep a mano dall'interfaccia del gioco.
 
 ### 3. Spawns: cosa creare
 
@@ -244,15 +210,12 @@ for c in &world.creeps {
 }
 ```
 
-- `let mut`: in Rust una variabile non si può cambiare, a meno che non sia dichiarata con `mut`.
-  `count` cambia (ci aggiungiamo i conteggi), quindi serve `mut`.
-- La chiave `(&str, Role)` è una **tupla**: una coppia di valori. Qui è (nome della stanza,
-  ruolo). Quindi in `count` alla chiave `("W1N1", Role::Worker)` c'è il numero di worker in W1N1.
-- `HashMap::new()` crea un dizionario vuoto.
-- `ctx.state.creeps.get(c.name)` cerca la memoria del creep: è un `Option`.
-- `*count.entry(chiave).or_default() += 1;` prende il contatore di quella chiave (se non c'è,
-  lo crea a 0) e gli aggiunge 1. L'asterisco `*` vuol dire "il valore a cui punta": serve
-  perché `entry` restituisce un riferimento al numero, non il numero. Basta ricordare lo schema.
+Prima di decidere, il bot conta i creep di ogni ruolo in ogni stanza. La chiave del dizionario è una
+coppia di valori, una **tupla** (stanza, ruolo): alla chiave `("W1N1", Role::Worker)` c'è il numero
+di worker in W1N1. I creep senza memoria non vengono contati. `count` è dichiarato con `let mut`
+perché cambia (in Rust, altrimenti, una variabile non si può cambiare), e
+`*count.entry(chiave).or_default() += 1` aggiunge 1 a un contatore, creandolo a 0 la prima volta:
+basta ricordare lo schema.
 
 #### Stanze attaccate ed energia già spesa
 
@@ -262,10 +225,9 @@ let under_attack: HashSet<&str> = world.hostiles.iter().map(|h| h.pos.room).coll
 let mut spent: HashMap<&str, u32> = HashMap::new();
 ```
 
-- `under_attack` è l'insieme delle stanze in cui c'è almeno un nemico.
-- `spent` tiene, per ogni stanza, l'energia già usata in questo tick. Serve perché tutti gli
-  spawn della stessa stanza usano la stessa energia: se due spawn la vedono, non devono
-  spenderla tutti e due. `u32` è un numero intero senza segno.
+`under_attack` è l'insieme delle stanze in cui c'è almeno un nemico. `spent` terrà, per ogni stanza,
+l'energia già usata in questo tick: tutti gli spawn di una stanza usano la stessa energia, e due
+spawn non devono spenderla tutti e due.
 
 #### Per ogni spawn: quale ruolo serve?
 
@@ -287,15 +249,11 @@ for (i, sp) in world.spawns.iter().enumerate() {
 }
 ```
 
-- Si salta lo spawn che sta già creando un creep.
-- `n` è una closure salvata in una variabile: `n(Role::Worker)` dice quanti worker ci sono
-  nella stanza dello spawn. `.copied()` trasforma il riferimento al numero nel numero;
-  `.unwrap_or(0)` vuol dire "se non c'è la voce, 0".
-- `let role = if ... { A } else if ... { B } else { continue };`: in Rust un `if` può dare un
-  valore. Qui `role` diventa `Role::Defender` oppure `Role::Worker`. Nell'ultimo caso
-  `continue` passa allo spawn successivo, perché la stanza non ha bisogno di niente.
-- La regola, in parole: se nella stanza ci sono nemici e nessun defender, crea un defender;
-  altrimenti, se ci sono meno di 4 worker, crea un worker; altrimenti niente.
+Ogni spawn che non è già occupato decide di cosa ha bisogno la sua stanza. Se nella stanza ci sono
+nemici e nessun defender, crea un defender; altrimenti, se ci sono meno di 4 worker, un worker;
+altrimenti niente, e `continue` passa allo spawn successivo. `n` è una piccola closure che conta i
+creep di un ruolo nella stanza dello spawn (0 se non ce ne sono), e l'`if` dà il suo risultato
+direttamente a `role`: in Rust un `if` può avere un valore.
 
 #### Quanta energia usare
 
@@ -309,13 +267,10 @@ if body.is_empty() {
 }
 ```
 
-- `available` è l'energia della stanza meno quella già usata in questo tick da altri spawn.
-  `saturating_sub` è una sottrazione che si ferma a 0 invece di andare sotto zero (un `u32`
-  non può essere negativo).
-- `body_for(role, available)` costruisce il corpo più grande che si può pagare con l'energia
-  che c'è adesso (vedi sotto).
-- Se il corpo è vuoto, l'energia non basta neanche per il corpo più piccolo: `continue`, si
-  riprova al tick successivo, quando ci sarà più energia.
+L'energia che lo spawn può usare è quella della stanza meno quella che gli altri spawn della stessa
+stanza hanno già speso in questo tick; `saturating_sub` si ferma a 0 invece di andare sotto zero.
+`body_for` costruisce il corpo più grande che quell'energia può pagare. Se il corpo è vuoto,
+l'energia non basta neanche per il più piccolo, e lo spawn riprova al tick successivo.
 
 #### Dare l'ordine e ricordare il ruolo
 
@@ -328,15 +283,12 @@ ctx.state.creeps.insert(name, CreepMem::new(role));
 *spent.entry(room).or_default() += body_cost(&body);
 ```
 
-- Il nome è ruolo, tick e posizione dello spawn: per esempio `worker-1234-0`. È unico,
-  perché nello stesso tick ogni spawn crea al massimo un creep.
-- `spawn_creep` è lo stesso ordine dell'esempio 01.
-- `ctx.state.creeps.insert(name, ...)` salva subito il ruolo nella memoria, sotto il nome del
-  nuovo creep. Il creep non esiste ancora, ma al tick dopo sarà in `world.creeps` e
-  Bookkeeping troverà la sua memoria. Se invece la creazione fallisce, il creep non compare
-  mai e Bookkeeping cancella la voce.
-- Le ultime due righe aggiornano i conti per gli spawn successivi della stessa stanza: un
-  creep in più di quel ruolo, e l'energia spesa.
+Il nome è fatto di ruolo, tick e posizione dello spawn, per esempio `worker-1234-0`: è unico, perché
+ogni spawn crea al massimo un creep per tick. Insieme all'ordine, il bot salva subito il ruolo nella
+memoria, sotto il nome del nuovo creep: al tick dopo il creep è in `world.creeps`, e Bookkeeping
+trova la sua memoria già pronta. Se invece la creazione fallisce, il creep non compare mai e
+Bookkeeping cancella la voce. Infine si aggiornano i conti, così gli spawn successivi della stessa
+stanza sanno che c'è un creep in più e meno energia.
 
 #### Costruire il corpo
 
@@ -352,14 +304,11 @@ pub fn body_for(role: Role, budget: u32) -> Vec<Part> {
 }
 ```
 
-- Ogni ruolo ha un'**unità**: worker `[WORK, CARRY, MOVE]` (200), defender `[ATTACK, MOVE]` (130).
-- `budget / body_cost(unit)`: quante unità si possono pagare. La divisione tra interi taglia i
-  decimali: con 450 di energia, 450 / 200 = 2.
-- `as usize` converte il numero nel tipo `usize`.
-- `repeats.min(MAX_PARTS / unit.len())` non supera il limite di 50 parti: per i worker al
-  massimo 16 unità (48 parti).
-- `unit.repeat(n)` ripete la lista `n` volte: con 2 unità, `[WORK, CARRY, MOVE, WORK, CARRY, MOVE]`.
-- `Vec<Part>` è una lista di parti di lunghezza variabile.
+Ogni ruolo ha un'**unità** di parti: il worker `[WORK, CARRY, MOVE]` (200 di energia), il defender
+`[ATTACK, MOVE]` (130). `body_for` ripete l'unità tante volte quante l'energia riesce a pagare,
+senza superare le 50 parti del gioco. Con 450 di energia il worker riceve 2 unità, 6 parti, perché
+la divisione tra numeri interi taglia i decimali (450 / 200 = 2); con tanta energia si ferma a 16
+unità, 48 parti. Il risultato è un `Vec<Part>`, una lista la cui lunghezza può cambiare.
 
 > **Perché non aspettare la stanza piena?** Molti bot aspettano che spawn ed extension
 > siano pieni (`energy_capacity`) per creare creep più grandi. Ma in questi esempi nessun
@@ -392,10 +341,8 @@ if ctx.state.creeps.get(c.name).map(|m| m.role) != Some(Role::Worker) {
 }
 ```
 
-- `ctx.state.creeps.get(c.name)` cerca la memoria del creep (un `Option<&CreepMem>`).
-- `.map(|m| m.role)` trasforma il contenuto dell'`Option`: da memoria a ruolo. Se era `None`, resta `None`.
-- `!= Some(Role::Worker)` vuol dire "diverso da: c'è, ed è un worker". Quindi salta i
-  defender e i creep senza memoria.
+Legge dalla memoria il ruolo del creep e salta ogni creep che non è un worker: i defender, che
+avranno un system loro, e i creep senza memoria.
 
 Anche il test cambia: il creep finto deve avere il ruolo `Worker` nella memoria, altrimenti
 verrebbe saltato.
@@ -406,10 +353,10 @@ verrebbe saltato.
 
 ### Passo 1: la memoria
 
-Sostituisci tutto il contenuto di `src/state.rs` con questo:
+Sostituisci tutto il contenuto di `src/bot/state.rs` con questo:
 
 ```rust
-// src/state.rs
+// src/bot/state.rs
 //! State that survives across ticks and global resets (see the rules in the starter's version).
 
 use std::collections::HashMap;
@@ -462,16 +409,14 @@ impl Role {
 
 ### Passo 2: Bookkeeping
 
-Crea `src/systems/bookkeeping.rs`:
+Crea `src/bot/bookkeeping.rs`:
 
 ```rust
-// src/systems/bookkeeping.rs
+// src/bot/bookkeeping.rs
 use std::collections::HashSet;
 
-use crate::{
-    engine::{Ctx, System},
-    state::{CreepMem, Role},
-};
+use crate::bot::state::{CreepMem, Role};
+use crate::prelude::*;
 
 /// Keeps `state.creeps` in step with the creeps that exist.
 /// First in `ALL`: every later system finds a `CreepMem` for every creep.
@@ -497,20 +442,19 @@ impl System for Bookkeeping {
 }
 ```
 
+`CreepMem` e `Role` sono tipi tuoi, in `src/bot/state.rs`. Il prelude non li ha, quindi il
+file li prende dal loro file: `use crate::bot::state::{CreepMem, Role};`.
+
 ### Passo 3: Spawns
 
-Crea `src/systems/spawns.rs`:
+Crea `src/bot/spawns.rs`:
 
 ```rust
-// src/systems/spawns.rs
+// src/bot/spawns.rs
 use std::collections::{HashMap, HashSet};
 
-use crate::{
-    api::{body_cost, spawn, Part},
-    engine::{Ctx, System},
-    state::{CreepMem, Role},
-    world::Section,
-};
+use crate::bot::state::{CreepMem, Role};
+use crate::prelude::*;
 
 const WORKERS_PER_ROOM: usize = 4;
 const MAX_PARTS: usize = 50; // MAX_CREEP_SIZE
@@ -578,11 +522,6 @@ pub fn body_for(role: Role, budget: u32) -> Vec<Part> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        engine::run,
-        state::BotState,
-        world::{Hostile, Pos, Spawn, World},
-    };
 
     fn spawn_with(available: u32, capacity: u32) -> Spawn<'static> {
         Spawn {
@@ -656,18 +595,14 @@ Nei test trovi due cose nuove: `assert!(condizione)` fallisce se la condizione �
 
 ### Passo 4: Harvesters per i soli worker
 
-Sostituisci tutto il contenuto di `src/systems/harvesters.rs` con questo:
+Sostituisci tutto il contenuto di `src/bot/harvesters.rs` con questo:
 
 ```rust
-// src/systems/harvesters.rs
+// src/bot/harvesters.rs
 //! Example 01 for workers only: spawning moved to `Spawns`.
 
-use crate::{
-    api::{creep, MoveToOpt},
-    engine::{Ctx, System},
-    state::Role,
-    world::{closest, Section},
-};
+use crate::bot::state::Role;
+use crate::prelude::*;
 
 pub struct Harvesters;
 
@@ -715,11 +650,7 @@ impl System for Harvesters {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        engine::run,
-        state::{BotState, CreepMem},
-        world::{Creep, Pos, Source, World},
-    };
+    use crate::bot::state::CreepMem;
 
     #[test]
     fn empty_worker_harvests_the_closest_source() {
@@ -761,17 +692,19 @@ mod tests {
 
 ### Passo 5: l'ordine dei system
 
-Sostituisci tutto il contenuto di `src/systems/mod.rs` con questo:
+Sostituisci tutto il contenuto di `src/bot/mod.rs` con questo:
 
 ```rust
-// src/systems/mod.rs
-//! Your bot logic: one `System` per file, listed in `ALL`.
+// src/bot/mod.rs
+//! Your bot: one `System` per file in this folder, listed in `ALL`.
+
+pub mod state;
 
 mod bookkeeping;
 mod harvesters;
 mod spawns;
 
-use crate::engine::System;
+use crate::prelude::*;
 
 /// Execution order for every tick. Earlier systems push their intents first.
 pub const ALL: &[&dyn System] = &[
@@ -813,7 +746,7 @@ L'ordine conta: `Bookkeeping` per primo, così gli altri trovano la memoria già
 
 | Cosa vedi | Cosa vuol dire | Cosa fare |
 |---|---|---|
-| `cargo test` dice `unresolved import` o `cannot find` per `CreepMem` o `Role` | `src/state.rs` non è stato sostituito, o manca un pezzo | ricopia il passo 1 |
+| `cargo test` dice `unresolved import` o `cannot find` per `CreepMem` o `Role` | `src/bot/state.rs` non è stato sostituito, o manca un pezzo | ricopia il passo 1 |
 | avvisi (`warning`) come `unused import` o `constant MAX_CREEPS is never used` | in `harvesters.rs` è rimasto un pezzo dell'esempio 01 | sostituisci tutto il file con quello del passo 4 |
 | nel gioco nascono ancora creep `harvester-...` | `harvesters.rs` è ancora quello dell'esempio 01, che crea creep per conto suo | sostituisci tutto il file con quello del passo 4 |
 | nel gioco i creep restano fermi | `Harvesters` non li riconosce come worker | controlla che `Bookkeeping` sia in `ALL`, prima degli altri |

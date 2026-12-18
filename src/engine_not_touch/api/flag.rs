@@ -2,7 +2,7 @@
 //! The first argument is the flag, usually `ObjRef::flag(name)`.
 
 use super::constants::Color;
-use crate::intent::{Intent, ObjRef, Place};
+use crate::engine_not_touch::intent::{Intent, ObjRef, Place};
 
 /// `flag.remove()`: remove the flag. <https://docs.screeps.com/api/#Flag.remove>
 pub fn remove(flag: ObjRef) -> Intent {

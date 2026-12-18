@@ -4,7 +4,7 @@
 //! - Names are the JS ones in snake_case: `upgradeController` -> `upgrade_controller`.
 //!   `Creep.move` is `move_dir` (`move` is a Rust keyword).
 //! - The first argument is the object that acts: `Section::Creeps.at(i)`, `ObjRef::creep(name)`,
-//!   `ObjRef::id(id)`... See `crate::intent::ObjRef`.
+//!   `ObjRef::id(id)`... See `crate::engine_not_touch::intent::ObjRef`.
 //! - Optional JS arguments are `Option`s: `None` leaves them out.
 //! - Options objects (`opts`, `style`) are lists of typed options, one enum per function, with
 //!   the keys of the official docs: `&[MoveToOpt::Range(1)]` is `{ range: 1 }`. `&[]` leaves
@@ -43,7 +43,7 @@ pub use structures::{
     structure, terminal, tower,
 };
 
-use crate::intent::Arg;
+use crate::engine_not_touch::intent::Arg;
 
 /// One typed option (`MoveToOpt`, `SpawnOpt`, a drawing style...): its key in the official
 /// docs and its value.
@@ -76,7 +76,7 @@ fn optional<T: JsOpt>(list: &[T]) -> Arg {
 mod tests {
     use super::*;
     use crate::{
-        intent::{Arg, Intent, ObjRef, Opts},
+        engine_not_touch::intent::{Arg, Intent, ObjRef, Opts},
         world::{Pos, Section},
     };
 

@@ -9,7 +9,7 @@ pub use super::creep::{
     cancel_order, drop, move_by_path, move_by_serialized_path, move_dir, move_to,
     move_toward_creep, notify_when_attacked, pickup, say, suicide, transfer, withdraw,
 };
-use crate::intent::{Intent, ObjRef};
+use crate::engine_not_touch::intent::{Intent, ObjRef};
 
 /// `PowerCreep.create(name, className)`: create a new power creep in your account, unspawned.
 /// Needs one free Power Level. <https://docs.screeps.com/api/#PowerCreep.create>

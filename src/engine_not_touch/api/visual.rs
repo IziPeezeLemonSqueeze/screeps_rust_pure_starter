@@ -18,7 +18,7 @@
 //! Not here: `getSize`, `export` and `import`, which read (their result cannot reach Rust).
 
 use super::{optional, JsOpt};
-use crate::intent::{Arg, Intent, ObjRef};
+use crate::engine_not_touch::intent::{Arg, Intent, ObjRef};
 
 fn num(v: impl Into<f64>) -> Arg {
     Arg::Num(v.into())
@@ -302,8 +302,8 @@ pub fn clear(room: &str) -> Intent {
 pub mod map {
     use super::{num, Align, CircleOpt, LineOpt, PolyOpt, RectOpt};
     use crate::{
-        api::{optional, JsOpt},
-        intent::{Arg, Intent, ObjRef},
+        engine_not_touch::api::{optional, JsOpt},
+        engine_not_touch::intent::{Arg, Intent, ObjRef},
         world::Pos,
     };
 

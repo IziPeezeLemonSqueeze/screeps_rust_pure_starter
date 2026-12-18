@@ -18,7 +18,7 @@ and that unlocks new buildings.
 - You have done the "Getting started" steps of the [README](../../../README.md#getting-started): `cargo test` works and you know how to upload the bot.
 - In the game you have a room with a spawn.
 
-All the code of this example goes in a new file, `src/systems/harvesters.rs`. First we read
+All the code of this example goes in a new file, `src/bot/harvesters.rs`. First we read
 it one piece at a time. At the end you find the complete file to copy and the steps to put it
 in the project.
 
@@ -55,26 +55,14 @@ tick, as long as the room has less than 300. So about every 200 ticks it can mak
 ### 1. Getting the tools: `use`
 
 ```rust
-use crate::{
-    api::{body_cost, creep, spawn, MoveToOpt, Part},
-    engine::{Ctx, System},
-    world::{closest, Section},
-};
+use crate::prelude::*;
 ```
 
-`use` tells Rust which things from other files you want to use in this file. `crate` means
-"this project". The braces `{ }` group several things from the same place.
-
-| What | From | What it is for |
-|---|---|---|
-| `body_cost` | `api` | computes how much energy a body costs |
-| `creep` | `api` | creep actions: `harvest`, `move_to`, `upgrade_controller`... |
-| `spawn` | `api` | spawn actions: `spawn_creep`... |
-| `MoveToOpt` | `api` | the options of `move_to`, for example `MoveToOpt::Range(1)` (see point 8) |
-| `Part` | `api` | body parts: `Part::Work`, `Part::Carry`, `Part::Move`... |
-| `Ctx`, `System` | `engine` | the context of the tick and the "contract" of a system (see point 3) |
-| `closest` | `world` | finds the closest element of a list |
-| `Section` | `world` | the names of the snapshot lists: `Section::Creeps`... |
+This line brings into the file all the tools of the starter: the types of the snapshot (`World`,
+`Creep`, `Source`...), the action functions (`creep::harvest`, `spawn::spawn_creep`...), `Section`
+to point at objects, `closest` to find the nearest one, and `Ctx` and `System` to write a system.
+`crate` means "this project" and the `*` at the end means "all of it": this one line is enough at
+the top of every file of your bot. The whole list is in `src/engine_not_touch/prelude.rs`.
 
 ### 2. The constants
 
@@ -83,16 +71,10 @@ const MAX_CREEPS: usize = 3;
 const BODY: [Part; 3] = [Part::Work, Part::Carry, Part::Move];
 ```
 
-- `const` creates a **constant**: a fixed value, decided when you write the code. By
-  convention the name is all uppercase.
-- `MAX_CREEPS: usize = 3`: after the colon comes the **type** of the value. `usize` is an
-  unsigned whole number (0, 1, 2...): it is the type Rust uses for counting and for positions in lists.
-- `BODY: [Part; 3]` is an **array**: a list with a fixed length. `[Part; 3]` means
-  "exactly 3 elements of type `Part`".
-- The body is `WORK` (harvests and upgrades), `CARRY` (carries up to 50 energy) and
-  `MOVE` (moves). It costs 100 + 50 + 50 = 200 energy.
-
-If one day you want 5 creeps, just change `3` to `5` in `MAX_CREEPS`.
+Two fixed values, written once at the top of the file so they are easy to find and change: how many
+creeps the bot wants, and the body every creep gets. The body is a `WORK` part to harvest and
+upgrade, a `CARRY` part to carry up to 50 energy and a `MOVE` part to walk, for 100 + 50 + 50 = 200
+energy. If one day you want 5 creeps, just change `3` to `5` in `MAX_CREEPS`.
 
 ### 3. The system: `struct` and `impl`
 
@@ -108,20 +90,12 @@ impl System for Harvesters {
 }
 ```
 
-- `pub struct Harvesters;` creates a new type called `Harvesters`. A `struct` usually holds
-  data; this one does not, because it is only a name to attach the code to. `pub` (public)
-  means that other files can use it too: `mod.rs` will need it.
-- `impl System for Harvesters` means "Harvesters is a system". `System` is a **trait**: a list
-  of functions that a type promises to have. The `System` trait asks for only one, `run`.
-- `fn run(&self, ctx: &mut Ctx)` is the function the starter calls every tick. `fn` defines a
-  function. Between the parentheses are its **parameters**:
-  - `&self` is the system itself: it is not needed here, but the trait requires it;
-  - `ctx: &mut Ctx` is the context of the tick, with `ctx.world` (read), `ctx.state` (remember)
-    and `ctx.out` (act). `&mut` means the function can change it: that is how it adds orders
-    to `ctx.out`.
-- `let world = ctx.world;` creates a **variable**: a name for a value. From here on we write
-  `world` instead of `ctx.world`, just because it is shorter.
-- Lines that start with `//` are **comments**: Rust ignores them, they are for the reader.
+`Harvesters` is the system: an empty type that exists only to hold the `run` function.
+`impl System for Harvesters` is the promise that it has that function, and the starter calls it once
+per tick, passing `ctx` with the three things of every tick: `ctx.world` to read the snapshot,
+`ctx.state` to remember and `ctx.out` to give orders. The first line only gives `ctx.world` the
+shorter name `world`. All the code of the next points goes inside `run`; the lines that start with
+`//` are comments, and Rust ignores them.
 
 ### 4. Making creeps
 
@@ -141,42 +115,16 @@ if world.creeps.len() < MAX_CREEPS {
 }
 ```
 
-Line by line:
+While there are fewer than 3 creeps, the bot looks for the first spawn that is not already making a
+creep and whose room has the 200 energy the body costs. The answer, `free`, is an `Option`:
+`Some(position)` if there is such a spawn, `None` if there is not. Rust uses `Option` every time a
+value could be missing, and `if let Some(i) = free` runs the block only when there is a spawn.
 
-- `if world.creeps.len() < MAX_CREEPS {`: `.len()` gives the number of elements of the list.
-  So: "if I have fewer than 3 creeps". The list also holds the creeps that are being born: so,
-  while a creep is being born, the bot does not order another one in its place.
-- `let free = world.spawns.iter().position(|s| ...);`: looks for the first suitable spawn. The
-  code is on several lines only to make it easier to read: it is one statement, ending with `;`.
-  - `world.spawns` is the list of your spawns.
-  - `.iter()` goes through it one element at a time.
-  - `.position(|s| condition)` returns the position of the first spawn for which the condition is true.
-  - `|s| ...` is a **closure**: a small function with no name, written on the spot. `s` is the
-    spawn being looked at in that moment.
-  - `!s.spawning`: `!` means "not". So: the spawn is not already making a creep.
-  - `&&` means "and": both conditions must be true.
-  - `s.energy_available >= body_cost(&BODY)`: the room has at least the energy the body needs
-    (200). `&BODY` **lends** `BODY`: the function reads it without taking it. In Rust the `&`
-    symbol is used like this, everywhere you pass something only to be read.
-- What is in `free`? Maybe no spawn is suitable, so `free` is an **`Option`**:
-  `Some(position)` if there is a spawn, `None` if there is not. Rust uses `Option` every time a
-  value could be missing, and it forces you to handle both cases.
-- `if let Some(i) = free {`: "if there is a position in `free`, call it `i` and run the
-  block". If `free` is `None`, the block is skipped.
-- `let name = format!("harvester-{}", world.time);`: `format!` builds a text. The braces `{}`
-  are replaced by the value that follows, the tick number. The result is for example
-  `"harvester-12345"`. Every creep must have a unique name: the tick number guarantees it,
-  because here at most one creep is made per tick.
-- `ctx.out.push(spawn::spawn_creep(Section::Spawns.at(i), &BODY, &name, &[]));`:
-  - `spawn::spawn_creep(...)` builds the order "spawn, make a creep with this body and this
-    name". In the game it is the function `spawnCreep(body, name, opts)`.
-  - `Section::Spawns.at(i)` is the spawn at position `i` in the list of spawns.
-  - `&[]` means "no options": `[]` is an empty list, and `&` lends it, as with `&BODY`. The
-    options of `spawnCreep` are optional, and an empty list leaves them out. Point 8 shows how
-    to write options.
-  - `ctx.out.push(...)` puts the order in the queue. JS will run it at the end of the tick.
-- `ctx.out` and `.push(...)` are on two lines only because the line was long: it is the same as
-  `ctx.out.push(...)`.
+In that case the bot orders the spawn to make a creep whose name, built with `format!`, is
+`harvester-` followed by the tick number, for example `harvester-12345`: the name is unique because
+at most one creep is made per tick. The order is not run right away: `ctx.out.push` puts it in the
+queue, and JS runs it at the end of the tick. Creeps that are being born are already in
+`world.creeps`, so the bot does not order a second creep while the first one is being born.
 
 ### 5. Going through the creeps
 
@@ -191,15 +139,11 @@ for (i, c) in world.creeps.iter().enumerate() {
 }
 ```
 
-- `for ... in ...` is a **loop**: it repeats the block once for every element.
-- `world.creeps.iter()` goes through the list of your creeps; `.enumerate()` also gives the
-  position of every element.
-- At every turn `i` is the position (0, 1, 2...) and `c` is the creep, with its data: `c.name`,
-  `c.pos`, `c.energy_used`, `c.energy_free`, `c.spawning`.
-- `if c.spawning { continue; }`: if the creep is still being born, `continue` jumps straight to
-  the next creep. A creep that is being born cannot take orders: the game would answer `ERR_BUSY`.
-- `let me = Section::Creeps.at(i);` means "this creep, the one at position `i`". We put it in a
-  variable because every order needs it. Remember: it is valid only in this tick.
+Now the bot looks at its creeps one at a time: `i` is the position in the list and `c` is the creep,
+with its data (`c.name`, `c.pos`, `c.energy_used`...). A creep that is still being born is skipped
+with `continue`: it cannot take orders yet, and the game would answer `ERR_BUSY`. For all the
+others, `me` is the way to point at the creep in the orders, "the creep at position `i`", and it is
+valid only in this tick.
 
 ### 6. Where is the closest source?
 
@@ -208,15 +152,10 @@ let source = closest(c.pos, &world.sources);
 let at_source = source.is_some_and(|s| c.pos.is_near_to(&world.sources[s].pos));
 ```
 
-- `closest(position, &list)` returns the position in the list of the closest element,
-  searching **only in the same room**. It is an `Option`: `None` if there is no source in
-  the room.
-- `c.pos` is the position of the creep: `x`, `y` and room.
-- `world.sources[s]` is the element at position `s` of the list of sources; `.pos` is its position.
-- `c.pos.is_near_to(...)` is true if the creep is **next to** that position (distance 1,
-  diagonals included). In Screeps the distance is the number of steps, and a diagonal step counts as 1.
-- `source.is_some_and(|s| ...)` is true if there is a source **and** the creep is next to it.
-- The result, `at_source`, is a **`bool`**: a value that can only be `true` or `false`.
+For every creep the bot finds the closest source and checks whether the creep is already next to it.
+`closest` searches only in the creep's room, and gives `None` if there is no source there. "Next to
+it" means at distance 1, diagonals included: in Screeps the distance is the number of steps, and a
+diagonal step counts as 1. The answer, `at_source`, is a `bool`: `true` or `false`.
 
 ### 7. Harvest or upgrade?
 
@@ -229,16 +168,12 @@ if c.energy_used == 0 || (at_source && c.energy_free > 0) {
 }
 ```
 
-- `c.energy_used` is the energy the creep carries; `c.energy_free` is the room it has left.
-- `==` means "equal to" (a single `=` instead gives a value to a variable).
-  `||` means "or". `>` means "greater than".
-- In words: "if it is empty, or it is already at the source and still has room, it harvests;
-  otherwise it upgrades".
-
-Why the second condition? Without it, a creep that has just harvested its first energy would no
-longer be empty, and it would leave for the controller almost empty. With the second condition
-it stays at the source until it is full. Once it walks away it is no longer "at the source", so
-it keeps going to the controller until it is empty.
+This is the decision of the bot: the creep harvests if it is empty, or if it is already at the
+source and still has room; otherwise it goes to upgrade the controller. The second condition
+matters. Without it, a creep that has just harvested its first energy would no longer be empty, and
+it would leave for the controller almost empty. With it, the creep stays at the source until it is
+full; once it walks away it is no longer "at the source", so it keeps going to the controller until
+it has used all its energy.
 
 ### 8. Harvesting
 
@@ -253,29 +188,15 @@ if at_source {
 }
 ```
 
-- `let Some(s) = source else { continue };`: "if there is a source, call it `s`; otherwise
-  skip this creep". It is like `if let`, but you use it when you want to leave right away in
-  the `None` case.
-- `if at_source { ... } else { ... }`: if it is next to the source, it runs the first block;
-  otherwise it runs the block after `else`.
-- `creep::harvest(me, Section::Sources.at(s))`: orders the creep to harvest from source `s`.
-  In the game it is `creep.harvest(source)`. Every `WORK` part harvests 2 energy per tick.
-- `creep::move_to(me, target, &opts)`: orders the creep to walk to the target. In the
-  game it is `creep.moveTo(target, opts)`: the game computes the path and moves the creep one
-  step every tick.
-- `let opts = [MoveToOpt::Range(1)];` builds the options of `moveTo`. In JavaScript it would
-  be `{ range: 1 }`: "stop when you are at distance 1", that is next to it.
-  - The square brackets `[ ]` make an array, like `BODY` in point 2: here, a list with one option.
-  - `MoveToOpt::Range(1)` is one option. `MoveToOpt` holds all the options of `moveTo`, with
-    the names of the official game documentation: `Range` is `range`, `ReusePath` is
-    `reusePath`... In parentheses goes the value, of the type that option wants: a number for
-    `Range`, `true` or `false` for `IgnoreCreeps`.
-  - More options go in the same list, separated by commas:
-    `[MoveToOpt::Range(1), MoveToOpt::IgnoreCreeps(true)]`.
-  - An option that does not exist, or a value of the wrong type, does not compile: you find
-    out right away. With rust-analyzer, when you type `MoveToOpt::` the editor lists them all.
-- `&opts` lends the list to `move_to`, as `&BODY` does in point 4. With no options it would be
-  `&[]`.
+If there is no source in the room, `let ... else` skips the creep. If the creep is next to the
+source it harvests (every `WORK` part harvests 2 energy per tick); otherwise it walks to it with
+`move_to`, the game's `moveTo`, which computes the path and moves the creep one step every tick.
+
+`MoveToOpt::Range(1)` is the JavaScript option `{ range: 1 }`: "stop at distance 1", that is next to
+the source. The options have the names of the official documentation (`Range` is `range`,
+`ReusePath` is `reusePath`...), more of them go in the same list separated by commas, and with no
+options you write `&[]`. An option that does not exist, or a value of the wrong type, does not
+compile; with rust-analyzer, when you type `MoveToOpt::` the editor lists them all.
 
 ### 9. Upgrading the controller
 
@@ -293,13 +214,10 @@ if c.pos.in_range_to(&world.controllers[k].pos, 3) {
 }
 ```
 
-It is the same pattern as point 8:
-
-- it looks for the closest controller in the same room (`world.controllers` holds only the
-  controllers of your rooms); if there is none, it skips the creep;
-- `in_range_to(position, 3)` is true if the creep is at distance 3 or less;
-- if it is close enough, `upgrade_controller`: it uses 1 energy per `WORK` part, every tick;
-- otherwise it walks to the controller and stops at distance 3.
+It is the same pattern as point 8, with the controller. The bot looks for the closest controller of
+yours in the creep's room (if there is none, the creep is skipped). If the creep is within 3 tiles
+it upgrades it, using 1 energy per `WORK` part every tick; otherwise it walks to the controller and
+stops at distance 3.
 
 ### 10. The test
 
@@ -310,11 +228,6 @@ orders that come out. It goes at the bottom of the file:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        engine::run,
-        state::BotState,
-        world::{Creep, Pos, Source, World},
-    };
 
     fn harvester(x: u32, y: u32, used: u32, free: u32) -> Creep<'static> {
         Creep {
@@ -354,28 +267,12 @@ mod tests {
 }
 ```
 
-- `#[cfg(test)]` tells Rust to compile this part **only** when you run `cargo test`. It is not
-  in the bot you upload to the game.
-- `mod tests { ... }` creates a **module**: a block of code with its own name. `use super::*;`
-  takes everything in the rest of the file (`Harvesters`, `creep`, `Section`...).
-- `fn harvester(...) -> Creep<'static>` is a helper function that builds a fake creep.
-  `-> Creep<'static>` says it returns a `Creep`. `u32` is an unsigned whole number. `'static`
-  is a Rust detail about how long texts (`"h"`, `"W1N1"`) live: in tests you always write it
-  like this, you can ignore it.
-- `Creep { name: "h", ... }` builds a `struct` by writing a value for every field.
-- `#[test]` marks the function as a test: `cargo test` runs them all.
-- `World { creeps: ..., sources: ..., ..Default::default() }` builds a fake snapshot:
-  - an empty creep at (10, 10);
-  - two sources, a far one at (40, 40) and a near one at (11, 11);
-  - `vec![...]` builds a list (`Vec`);
-  - `..Default::default()` sets all the other fields to the empty value: no spawns,
-    no controllers, tick 0.
-- `run(&[&Harvesters], &world, &mut BotState::default())` runs only this system, on this
-  world, with an empty memory, and returns the orders it made.
-- `assert_eq!(a, b)` checks that `a` and `b` are equal. If they differ the test fails,
-  and `cargo test` shows both values.
-- What we expect: a single order, "harvest from the source at position 1", that is the near
-  one. There is no spawn order because there are no spawns in the fake world.
+The test builds a fake world with one empty creep at (10, 10) and two sources, a far one at (40, 40)
+and a near one at (11, 11), and runs only `Harvesters` on it, with an empty memory. With
+`assert_eq!` it checks that a single order comes out: "harvest from the source at position 1", the
+near one. There is no spawn order, because the fake world has no spawns. `..Default::default()`
+fills all the fields of `World` that the test does not write (no spawns, no controllers, tick 0),
+and `#[cfg(test)]` keeps all this code out of the bot you upload to the game.
 
 ---
 
@@ -383,19 +280,15 @@ mod tests {
 
 ### Step 1: create the system file
 
-Create the file `src/systems/harvesters.rs` and paste all of this into it. It is the code of
+Create the file `src/bot/harvesters.rs` and paste all of this into it. It is the code of
 points 1-10, put together:
 
 ```rust
-// src/systems/harvesters.rs
+// src/bot/harvesters.rs
 //! The simplest bot: creeps harvest energy and bring it to the controller.
 //! No state: every decision comes from this tick's snapshot.
 
-use crate::{
-    api::{body_cost, creep, spawn, MoveToOpt, Part},
-    engine::{Ctx, System},
-    world::{closest, Section},
-};
+use crate::prelude::*;
 
 const MAX_CREEPS: usize = 3;
 const BODY: [Part; 3] = [Part::Work, Part::Carry, Part::Move];
@@ -458,11 +351,6 @@ impl System for Harvesters {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        engine::run,
-        state::BotState,
-        world::{Creep, Pos, Source, World},
-    };
 
     fn harvester(x: u32, y: u32, used: u32, free: u32) -> Creep<'static> {
         Creep {
@@ -507,28 +395,26 @@ what the file is for.
 
 ### Step 2: add the system to the list
 
-Open `src/systems/mod.rs` and replace all its content with this:
+Open `src/bot/mod.rs` and replace all its content with this:
 
 ```rust
-// src/systems/mod.rs
-//! Your bot logic: one `System` per file, listed in `ALL`.
+// src/bot/mod.rs
+//! Your bot: one `System` per file in this folder, listed in `ALL`.
+
+pub mod state;
 
 mod harvesters;
 
-use crate::engine::System;
+use crate::prelude::*;
 
 /// Execution order for every tick. Earlier systems push their intents first.
 pub const ALL: &[&dyn System] = &[&harvesters::Harvesters];
 ```
 
-- `mod harvesters;` tells Rust: "there is a file `harvesters.rs` in this folder, compile it".
-  Without this line Rust ignores the file.
-- `ALL` is the list of systems that run every tick, in the order they are written.
-- `&harvesters::Harvesters` means "the system `Harvesters` that is in the file `harvesters`".
-  The double colon `::` means "inside".
-- `&[&dyn System]` is the type of `ALL`: a list of things that are systems. `dyn` lets you put
-  different systems in the same list. You do not need to understand it fully: you always write
-  it like this.
+`mod harvesters;` tells Rust to compile the new file: without it the file is ignored. `ALL` is the
+list of the systems that run every tick, in the order they are written, and
+`&harvesters::Harvesters` is the system `Harvesters` of the file `harvesters`. `pub mod state;` was
+already there: it is the memory of the bot, which example 02 uses.
 
 ### Step 3: try it with `cargo test`
 
@@ -541,7 +427,7 @@ cargo test
 Among the lines you must see:
 
 ```text
-test systems::harvesters::tests::empty_creep_harvests_the_closest_source ... ok
+test bot::harvesters::tests::empty_creep_harvests_the_closest_source ... ok
 ```
 
 and at the end `test result: ok.` with no `FAILED`. If an error shows up instead, look at
@@ -580,13 +466,10 @@ if world.time.is_multiple_of(100) {
 }
 ```
 
-- `log!` works like `format!`: every `{}` is replaced by the next value. Here the first `{}`
-  becomes the tick number and the second the number of creeps, for example
-  `tick 1200: 3 creeps`.
-- `world.time.is_multiple_of(100)` is true when the tick number is a multiple of 100
-  (100, 200, 300...), so the message shows up once every 100 ticks. If you print every tick,
-  the console fills up right away.
-- The messages show up in the console at the end of the tick.
+Every 100 ticks the console shows a line such as `tick 1200: 3 creeps`. `log!` builds the text as
+`format!` does in point 4: every `{}` is replaced by the next value, here the tick number and the
+number of creeps. Printing only once every 100 ticks keeps the console readable; the messages show
+up at the end of the tick.
 
 ---
 
@@ -597,7 +480,7 @@ if world.time.is_multiple_of(100) {
 | What you see | What it means | What to do |
 |---|---|---|
 | `cannot find ... in this scope` | Rust cannot find a name | check that you also copied the `use` lines at the top of the file, and that you spelled the name right |
-| `file not found for module` | `mod.rs` names a file that does not exist | check the name and folder of the file: it must be `src/systems/harvesters.rs` |
+| `file not found for module` | `mod.rs` names a file that does not exist | check the name and folder of the file: it must be `src/bot/harvesters.rs` |
 | `expected ...` with a line shown | a parenthesis, a brace or a `;` is missing or extra | compare that line with the complete file above |
 | `test ... FAILED` | the code compiles, but the test gives a different result from the expected one | read the two values printed under `assertion` (`left` and `right`): what came out and what was expected |
 
@@ -610,7 +493,7 @@ if world.time.is_multiple_of(100) {
 | `moveTo(...) returned ERR_TIRED` | the creep is tired: with only one `MOVE` part, when it carries energy it has to stop for a tick now and then | nothing, it is normal |
 | `harvest(...) returned ERR_NOT_ENOUGH_ENERGY / RESOURCES / EXTENSIONS` | the source is empty | nothing: it refills by itself |
 | `returned ERR_NOT_IN_RANGE` | the order was sent with the creep too far away | check the distance conditions (points 8 and 9) |
-| `ERROR: Rust panic at src\systems\harvesters.rs:...` | the Rust code stopped at that line | read the reason under the message; the bot restarts by itself the next tick |
+| `ERROR: Rust panic at src\bot\harvesters.rs:...` | the Rust code stopped at that line | read the reason under the message; the bot restarts by itself the next tick |
 
 How to read an `[intents]` line:
 
@@ -631,8 +514,10 @@ If there are too many `[intents]` lines, set `LOG_FAILED_INTENTS = false` in `js
 ## Summary
 
 - A system is a `struct` with `impl System`, and its `run` function runs every tick.
-- To make it run, add it to the `ALL` list in `src/systems/mod.rs`, with `mod file_name;`.
-- You read from `ctx.world`; you act with `ctx.out.push(...)` and the `api` functions.
+- To make it run, add it to the `ALL` list in `src/bot/mod.rs`, with `mod file_name;`.
+- `use crate::prelude::*;` at the top of the file gives you all the starter's tools.
+- You read from `ctx.world`; you act with `ctx.out.push(...)` and the action functions
+  (`creep::harvest`, `spawn::spawn_creep`...).
 - `Section::Creeps.at(i)` points at element `i` of a list, and it is valid only in this tick.
 - When a value can be missing, Rust uses `Option` (`Some` or `None`); `if let` and
   `let ... else` are how you handle it.

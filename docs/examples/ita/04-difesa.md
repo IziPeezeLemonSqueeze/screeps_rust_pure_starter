@@ -22,8 +22,8 @@ ordini allo stesso creep.
 
 | Pezzo | File | Cosa fa |
 |---|---|---|
-| `Towers` | `src/systems/towers.rs` | per ogni torre: trova il nemico più debole nella sua stanza e gli spara |
-| `Defenders` | `src/systems/defenders.rs` | per ogni defender: trova il nemico più vicino; se è accanto lo attacca, altrimenti lo raggiunge |
+| `Towers` | `src/bot/towers.rs` | per ogni torre: trova il nemico più debole nella sua stanza e gli spara |
+| `Defenders` | `src/bot/defenders.rs` | per ogni defender: trova il nemico più vicino; se è accanto lo attacca, altrimenti lo raggiunge |
 
 ---
 
@@ -58,21 +58,14 @@ for (i, t) in world.towers.iter().enumerate() {
 }
 ```
 
-- Si scorrono le torri: `i` è la posizione, `t` la torre. `t.energy` è la sua energia.
-- Per trovare il nemico più debole si fa una catena di passaggi sulla lista dei nemici:
-  - `.iter().enumerate()` dà coppie (posizione, nemico). Ci serve la posizione per l'ordine finale.
-  - `.filter(|(_, h)| condizione)` tiene solo le coppie per cui la condizione è vera: i nemici
-    nella stessa stanza della torre. `(_, h)` "apre" la coppia: `_` ignora la posizione,
-    `h` è il nemico.
-  - `.min_by_key(|(_, h)| h.hits)` tra quelle rimaste prende quella con il valore più basso
-    di `h.hits` (i punti vita). Il risultato è un `Option`: `None` se non c'è nessun nemico
-    nella stanza.
-- `if let Some((h, _)) = weakest`: se c'è, `h` è la sua posizione nella lista dei nemici.
-- `tower::attack(torre, bersaglio)` ordina alla torre di sparare. Nel gioco è
-  `tower.attack(target)`. Una torre colpisce in tutta la stanza, più forte da vicino.
+Ogni torre con almeno 10 di energia guarda i nemici nella sua stanza e sceglie quello con meno punti
+vita. La catena di passaggi sulla lista dei nemici fa proprio questo: tiene la posizione di ogni
+nemico (serve per l'ordine), lascia fuori quelli delle altre stanze e prende quello con `hits` più
+basso. Se c'è, la torre gli spara: nel gioco è `tower.attack(target)`, e una torre colpisce in tutta
+la stanza, più forte da vicino.
 
-Perché il più debole? Un nemico ferito ma vivo combatte ancora. Concentrare i colpi su uno
-alla volta toglie di mezzo i nemici prima.
+Perché il più debole? Un nemico ferito ma vivo combatte ancora: concentrare i colpi su uno alla
+volta toglie di mezzo i nemici prima.
 
 ### 2. Defenders
 
@@ -97,27 +90,19 @@ for (i, c) in world.creeps.iter().enumerate() {
 }
 ```
 
-- `is_defender` è vero se nella memoria il creep ha il ruolo `Defender` (lo stesso controllo
-  di `Harvesters` nell'esempio 02, al contrario).
-- Si salta il creep se non è un defender, oppure sta nascendo, oppure ha già un ordine.
-- `closest` trova il nemico più vicino **nella stessa stanza**. Se non ce ne sono, il defender
-  resta fermo.
-- `creep::attack(me, nemico)` è l'attacco corpo a corpo: funziona solo da accanto. Ogni parte
-  `ATTACK` fa 30 danni per tick.
-- Se il nemico è lontano, il defender lo raggiunge con `move_to` fino a distanza 1. I nemici
-  si muovono, quindi a ogni tick il defender ricalcola la strada.
+Ogni defender (il ruolo che `Spawns` salva nella memoria) che non sta nascendo e non ha ancora un
+ordine cerca il nemico più vicino nella sua stanza; se non ce ne sono, resta fermo. Se il nemico gli
+è accanto, lo attacca con `creep::attack`, l'attacco corpo a corpo: ogni parte `ATTACK` fa 30 danni
+per tick. Altrimenti cammina verso il nemico e si ferma a distanza 1; i nemici si muovono, quindi la
+strada viene ricalcolata a ogni tick.
 
 ### 3. I test
 
-Sono nei file completi, più sotto.
-
-- `shoots_the_weakest_hostile_in_its_room`: una torre in W1N1 e tre nemici: uno forte (1000
-  punti vita) e uno debole (200) nella sua stanza, più uno debolissimo (10) in un'altra stanza.
-  La torre deve sparare a quello da 200 (posizione 2): quello da 10 è in un'altra stanza.
-  `let at = |room| Pos::new(25, 25, room);` è una closure di comodo per costruire le posizioni.
-- `moves_then_attacks`: un defender lontano dal nemico deve ricevere `move_to`; uno accanto
-  deve ricevere `attack`. `me.clone()` e `enemy.clone()` servono perché `me` ed `enemy` vengono
-  usati due volte: la prima volta se ne passa una copia.
+Sono nei file completi, più sotto. `shoots_the_weakest_hostile_in_its_room` mette una torre in W1N1
+e tre nemici: uno forte (1000 punti vita) e uno debole (200) nella sua stanza, e uno debolissimo
+(10) in un'altra stanza. La torre deve sparare a quello debole della sua stanza, in posizione 2, e
+ignorare l'altra stanza. `moves_then_attacks` controlla che un defender lontano dal nemico riceva
+`move_to`, e che uno accanto riceva `attack`.
 
 ---
 
@@ -151,15 +136,11 @@ non le controlla: se dai due ordini incompatibili, il gioco ne esegue uno solo.
 
 ### Passo 1: Towers
 
-Crea `src/systems/towers.rs`:
+Crea `src/bot/towers.rs`:
 
 ```rust
-// src/systems/towers.rs
-use crate::{
-    api::tower,
-    engine::{Ctx, System},
-    world::Section,
-};
+// src/bot/towers.rs
+use crate::prelude::*;
 
 const TOWER_ENERGY_COST: u32 = 10;
 
@@ -192,11 +173,6 @@ impl System for Towers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        engine::run,
-        state::BotState,
-        world::{Hostile, Pos, Tower, World},
-    };
 
     #[test]
     fn shoots_the_weakest_hostile_in_its_room() {
@@ -240,16 +216,12 @@ mod tests {
 
 ### Passo 2: Defenders
 
-Crea `src/systems/defenders.rs`:
+Crea `src/bot/defenders.rs`:
 
 ```rust
-// src/systems/defenders.rs
-use crate::{
-    api::{creep, MoveToOpt},
-    engine::{Ctx, System},
-    state::Role,
-    world::{closest, Section},
-};
+// src/bot/defenders.rs
+use crate::bot::state::Role;
+use crate::prelude::*;
 
 /// Defenders chase and hit the closest hostile in their room.
 pub struct Defenders;
@@ -280,11 +252,7 @@ impl System for Defenders {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        engine::run,
-        state::{BotState, CreepMem},
-        world::{Creep, Hostile, Pos, World},
-    };
+    use crate::bot::state::CreepMem;
 
     fn world_with_defender_at(x: u32, y: u32) -> World<'static> {
         World {
@@ -331,11 +299,13 @@ mod tests {
 
 ### Passo 3: l'ordine dei system
 
-Sostituisci tutto il contenuto di `src/systems/mod.rs` con questo:
+Sostituisci tutto il contenuto di `src/bot/mod.rs` con questo:
 
 ```rust
-// src/systems/mod.rs
-//! Your bot logic: one `System` per file, listed in `ALL`.
+// src/bot/mod.rs
+//! Your bot: one `System` per file in this folder, listed in `ALL`.
+
+pub mod state;
 
 mod bookkeeping;
 mod defenders;
@@ -343,7 +313,7 @@ mod spawns;
 mod towers;
 mod workers;
 
-use crate::engine::System;
+use crate::prelude::*;
 
 /// Execution order for every tick. Earlier systems push their intents first.
 pub const ALL: &[&dyn System] = &[
@@ -389,4 +359,4 @@ costruiscono proprio dei nemici finti e controllano gli ordini delle torri e dei
   altrimenti `is_busy` non riconosce il creep.
 
 Nel prossimo esempio impari a far arrivare a Rust più dati dal gioco:
-[05 · Più dati](05-nuova-sezione.md).
+[05 · Accendere i dati del gioco](05-accendere-i-dati-del-gioco.md).

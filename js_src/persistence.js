@@ -1,4 +1,4 @@
-// Keeps BotState (src/state.rs) across global resets, as JSON in one memory segment.
+// Keeps BotState (src/bot/state.rs) across global resets, as JSON in one memory segment.
 // If your own code calls RawMemory.setActiveSegments, include STATE_SEGMENT in the list.
 
 const STATE_SEGMENT = 0;
@@ -30,7 +30,7 @@ export function maybeSave(bot, callWasm) {
     if (json.length > SEGMENT_LIMIT) {
         console.log(
             `BotState NOT saved: ${json.length} characters, a memory segment holds ${SEGMENT_LIMIT}. ` +
-            `Keep less data in BotState (src/state.rs).`);
+            `Keep less data in BotState (src/bot/state.rs).`);
         return;
     }
     RawMemory.segments[STATE_SEGMENT] = json;

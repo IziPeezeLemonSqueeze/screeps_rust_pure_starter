@@ -3,7 +3,7 @@
 
 /// Actions of every structure: <https://docs.screeps.com/api/#Structure>.
 pub mod structure {
-    use crate::intent::{Intent, ObjRef};
+    use crate::engine_not_touch::intent::{Intent, ObjRef};
 
     /// `structure.destroy()`: destroy this structure immediately.
     /// <https://docs.screeps.com/api/#Structure.destroy>
@@ -20,7 +20,7 @@ pub mod structure {
 
 /// `StructureController`: <https://docs.screeps.com/api/#StructureController>.
 pub mod controller {
-    use crate::intent::{Intent, ObjRef};
+    use crate::engine_not_touch::intent::{Intent, ObjRef};
 
     /// `controller.activateSafeMode()`: activate safe mode if available.
     /// <https://docs.screeps.com/api/#StructureController.activateSafeMode>
@@ -38,11 +38,11 @@ pub mod controller {
 /// `StructureSpawn`: <https://docs.screeps.com/api/#StructureSpawn>.
 pub mod spawn {
     use crate::{
-        api::{
+        engine_not_touch::api::{
             constants::{Direction, Part},
             optional, JsOpt,
         },
-        intent::{Arg, Intent, ObjRef},
+        engine_not_touch::intent::{Arg, Intent, ObjRef},
     };
 
     /// `spawn.spawnCreep(body, name, [opts])`: start spawning a creep. `name` must be unique.
@@ -103,8 +103,8 @@ pub mod spawn {
 /// <https://docs.screeps.com/api/#StructureSpawn-Spawning>.
 pub mod spawning {
     use crate::{
-        api::constants::Direction,
-        intent::{Intent, ObjRef},
+        engine_not_touch::api::constants::Direction,
+        engine_not_touch::intent::{Intent, ObjRef},
     };
 
     /// `spawn.spawning.cancel()`: cancel spawning immediately. The energy is not returned.
@@ -126,7 +126,7 @@ pub mod spawning {
 
 /// `StructureTower`: <https://docs.screeps.com/api/#StructureTower>.
 pub mod tower {
-    use crate::intent::{Intent, ObjRef};
+    use crate::engine_not_touch::intent::{Intent, ObjRef};
 
     /// `tower.attack(target)`: attack any creep, power creep or structure in the room.
     /// <https://docs.screeps.com/api/#StructureTower.attack>
@@ -149,7 +149,7 @@ pub mod tower {
 
 /// `StructureLink`: <https://docs.screeps.com/api/#StructureLink>.
 pub mod link {
-    use crate::intent::{Intent, ObjRef};
+    use crate::engine_not_touch::intent::{Intent, ObjRef};
 
     /// `link.transferEnergy(target, [amount])`: send energy to another link in the same room.
     /// `amount: None` sends all of it. <https://docs.screeps.com/api/#StructureLink.transferEnergy>
@@ -160,7 +160,7 @@ pub mod link {
 
 /// `StructureLab`: <https://docs.screeps.com/api/#StructureLab>.
 pub mod lab {
-    use crate::intent::{Intent, ObjRef};
+    use crate::engine_not_touch::intent::{Intent, ObjRef};
 
     /// `lab.boostCreep(creep, [bodyPartsCount])`: boost an adjacent creep's body parts.
     /// <https://docs.screeps.com/api/#StructureLab.boostCreep>
@@ -194,8 +194,8 @@ pub mod lab {
 /// `StructureTerminal`: <https://docs.screeps.com/api/#StructureTerminal>.
 pub mod terminal {
     use crate::{
-        api::constants::ResourceType,
-        intent::{Intent, ObjRef},
+        engine_not_touch::api::constants::ResourceType,
+        engine_not_touch::intent::{Intent, ObjRef},
     };
 
     /// `terminal.send(resourceType, amount, destination, [description])`: send a resource
@@ -226,8 +226,8 @@ pub mod terminal {
 /// `StructureFactory`: <https://docs.screeps.com/api/#StructureFactory>.
 pub mod factory {
     use crate::{
-        api::constants::ResourceType,
-        intent::{Intent, ObjRef},
+        engine_not_touch::api::constants::ResourceType,
+        engine_not_touch::intent::{Intent, ObjRef},
     };
 
     /// `factory.produce(resourceType)`: produce a commodity from the ingredients in the factory.
@@ -240,7 +240,7 @@ pub mod factory {
 /// `StructureNuker`: <https://docs.screeps.com/api/#StructureNuker>.
 pub mod nuker {
     use crate::{
-        intent::{Intent, ObjRef},
+        engine_not_touch::intent::{Intent, ObjRef},
         world::Pos,
     };
 
@@ -253,7 +253,7 @@ pub mod nuker {
 
 /// `StructureObserver`: <https://docs.screeps.com/api/#StructureObserver>.
 pub mod observer {
-    use crate::intent::{Intent, ObjRef};
+    use crate::engine_not_touch::intent::{Intent, ObjRef};
 
     /// `observer.observeRoom(roomName)`: the room becomes visible on the next tick.
     /// <https://docs.screeps.com/api/#StructureObserver.observeRoom>
@@ -264,7 +264,7 @@ pub mod observer {
 
 /// `StructurePowerSpawn`: <https://docs.screeps.com/api/#StructurePowerSpawn>.
 pub mod power_spawn {
-    use crate::intent::{Intent, ObjRef};
+    use crate::engine_not_touch::intent::{Intent, ObjRef};
 
     /// `powerSpawn.processPower()`: register power resource units into your account.
     /// <https://docs.screeps.com/api/#StructurePowerSpawn.processPower>
@@ -275,7 +275,7 @@ pub mod power_spawn {
 
 /// `StructureRampart`: <https://docs.screeps.com/api/#StructureRampart>.
 pub mod rampart {
-    use crate::intent::{Intent, ObjRef};
+    use crate::engine_not_touch::intent::{Intent, ObjRef};
 
     /// `rampart.setPublic(isPublic)`: let other players' creeps pass through, or not.
     /// <https://docs.screeps.com/api/#StructureRampart.setPublic>

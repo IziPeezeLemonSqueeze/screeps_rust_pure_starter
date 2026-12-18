@@ -1,5 +1,5 @@
 // Generic snapshot writer and intent runner. Knows nothing about specific actions:
-// the data comes from SECTIONS (protocol.js), the actions from Rust (src/api).
+// the data comes from SECTIONS (protocol.js), the actions from Rust (src/engine_not_touch/api).
 
 import { SECTIONS, TAG } from "./protocol.js";
 
@@ -112,7 +112,7 @@ export function buildSnapshot() {
     };
 
     w(Game.time);
-    // CPU, read as `Cpu` in src/world.rs. Infinity or a missing value becomes 4294967295.
+    // CPU, read as `Cpu` in src/world/mod.rs. Infinity or a missing value becomes 4294967295.
     header = "Game.cpu";
     const whole = (n) => (Number.isFinite(n) ? Math.min(Math.max(Math.round(n), 0), 4294967295) : 4294967295);
     w(whole(Game.cpu.limit));
@@ -282,7 +282,7 @@ export function applyIntents(out, strings, snap) {
         if (!(e instanceof ProtocolError)) throw e;
         problems.push(
             `protocol error at value ${k} of ${out.length}: ${e.message}. The rest of this tick's intents are skipped. ` +
-            `TAG in js_src/protocol.js must match \`tag\` in src/intent.rs`);
+            `TAG in js_src/protocol.js must match \`tag\` in src/engine_not_touch/intent.rs`);
     }
     return { count, problems };
 }

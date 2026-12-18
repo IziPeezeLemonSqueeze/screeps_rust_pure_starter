@@ -52,9 +52,9 @@ Two key ideas:
 ### What Rust imports from JS
 
 Rust never calls the game API. The WASM module imports a single JS function, `console.error`,
-used only by the panic hook in `src/lib.rs`: after a panic Rust cannot return normally, so the
-hook prints the report itself. `js_src/main.js` points `console.error` to its own function,
-which writes the report to the console and sends it with `Game.notify`.
+used only by the panic hook in `src/engine_not_touch/wasm.rs`: after a panic Rust cannot return
+normally, so the hook prints the report itself. `js_src/main.js` points `console.error` to its own
+function, which writes the report to the console and sends it with `Game.notify`.
 
 Everything else goes through the two buffers above: the snapshot in, the intents out.
 
@@ -78,28 +78,39 @@ screeps_rust_pure_starter/
 ├── js_tools/
 │   └── deploy.js           # build + upload (from the original starter)
 └── src/
-    ├── lib.rs              # #[wasm_bindgen] entry points, panic hook
-    ├── world.rs            # this tick's data: World, Cpu, Creep, Spawn, Pos, Section, closest()
-    ├── world/lists.rs      # Store, Body, Effects, Powers, Directions: fields that are lists
-    ├── protocol.rs         # snapshot decoding and its checks
-    ├── intent.rs           # Intent, ObjRef, Arg, Opts, encoding
-    ├── engine.rs           # System trait, Ctx, Intents
-    ├── state.rs            # BotState: kept across ticks and resets (empty)
-    ├── log.rs              # log! macro, panic report
-    ├── api/                # one function per action of the official API
-    │   ├── constants.rs    # Part, ResourceType, StructureType... (generated)
-    │   ├── creep.rs, power_creep.rs, room.rs, flag.rs, construction_site.rs, game.rs
-    │   └── structures.rs   # spawn, tower, link, lab, terminal...
-    └── systems/
-        └── mod.rs          # ALL: your systems, in execution order (empty)
+    ├── lib.rs              # the crate root: the three folders below, and `prelude`
+    ├── bot/                # YOUR BOT
+    │   ├── mod.rs          # ALL: your systems, in execution order (empty)
+    │   └── state.rs        # BotState: kept across ticks and resets (empty)
+    ├── world/              # this tick's data
+    │   ├── mod.rs          # World, World::read, Cpu, Pos, Section, closest()
+    │   ├── objects.rs      # Creep, Spawn, Source...: one type per game object, with its Decode
+    │   └── lists.rs        # Store, Body, Effects, Powers, Directions, ShardLimits: list fields
+    └── engine_not_touch/   # the machinery: you do not need to change it
+        ├── prelude.rs      # what `use crate::prelude::*;` brings in
+        ├── wasm.rs         # #[wasm_bindgen] entry points, panic hook
+        ├── protocol.rs     # Reader, Decode, snapshot checks, intent encoding
+        ├── intent.rs       # Intent, ObjRef, Arg, Opts, encoding
+        ├── system.rs       # System trait, Ctx, Intents, run
+        ├── log.rs          # log! macro, panic report
+        └── api/            # one function per action of the official API
+            ├── constants.rs    # Part, ResourceType, StructureType... (generated)
+            ├── creep.rs, power_creep.rs, room.rs, flag.rs, construction_site.rs, game.rs
+            ├── structures.rs   # spawn, tower, link, lab, terminal...
+            └── visual.rs       # room and map visuals
 ```
 
 | Layer | Files | Do you edit it? |
 |---|---|---|
-| Your bot | `src/systems/*`, `src/state.rs` | **yes, this is where you write the bot** |
-| Data read from the game | `js_src/protocol.js`, `src/world.rs`, `src/protocol.rs` | to turn on data that is off |
-| Tools | `src/api/*`, `intent.rs`, `engine.rs`, `log.rs` | usually not |
-| Bridge | `js_src/main.js`, `bridge.js`, `persistence.js`, `src/lib.rs` | no |
+| Your bot | `src/bot/*` | **yes, this is where you write the bot** |
+| Data read from the game | `js_src/protocol.js`, `src/world/objects.rs` | to turn on data that is off |
+| New kinds of object | also `src/world/mod.rs` | only if the game adds one |
+| Engine | `src/engine_not_touch/*`, `src/lib.rs` | no |
+| Bridge | `js_src/main.js`, `bridge.js`, `persistence.js` | no |
+
+Your files start with `use crate::prelude::*;`: it brings in the world types, the actions, the
+game constants, `System`, `Ctx` and the rest, listed in `src/engine_not_touch/prelude.rs`. Your
+own types are imported from their file, such as `use crate::bot::state::Role;`.
 
 If you rename the crate, change together `name` in `Cargo.toml`, `name` in `package.json`,
 `MODULE_NAME` and the `import` in `js_src/main.js`.
@@ -108,14 +119,10 @@ If you rename the crate, change together `name` in `Cargo.toml`, `name` in `pack
 
 ## Writing the bot
 
-A system is a struct that implements `System`, registered in `src/systems/mod.rs`:
+A system is a struct that implements `System`, registered in `src/bot/mod.rs`:
 
 ```rust
-use crate::{
-    api::creep,
-    engine::{Ctx, System},
-    world::Section,
-};
+use crate::prelude::*;
 
 pub struct Hello;
 
@@ -155,25 +162,29 @@ Systems run in the order of `ALL`, every tick. `ctx` has three parts: `ctx.world
   `u32::MAX`.
 - `Pos` has `x, y, room` and the methods `range_to`, `in_range_to` and `is_near_to`, like
   `RoomPosition`. Between different rooms `range_to` returns `u32::MAX` (the game gives `Infinity`).
-- `world::closest(pos, &list)` finds the closest element in the same room.
+- `closest(pos, &list)` finds the closest element in the same room.
 
 These are the sections that are on at the start, with their fields that are on. `World` has a
-list for every structure and object of the game (39 in all: extensions, containers, labs,
-dropped resources, tombstones, flags, rooms...), and every type has all the fields of the game,
-but most of them are off, to save CPU:
+list for every structure and object of the game, plus your account, your market orders and
+transactions (43 in all: extensions, containers, labs, dropped resources, tombstones, flags,
+rooms, account...), and every type has all the fields of the game, but most of them are off, to
+save CPU:
 
 - a section that is off (`enabled: false` in `js_src/protocol.js`) is always empty, and JS does
   not even collect its objects;
-- a field that is off is a comment in three places: its `w(...)` in `js_src/protocol.js`, the
-  field in `src/world.rs` and its line in the `Decode` of `src/protocol.rs`. Uncomment all three.
+- a field that is off is a comment in two files: its `w(...)` in `js_src/protocol.js`, and in
+  `src/world/objects.rs` the field of the type and its line in the `Decode` right below.
+  Uncomment all three lines.
 
 Fields that are lists travel as one string and are read with the types of `src/world/lists.rs`:
 `Store` (`get(ResourceType)`, `used()`, `iter()`), `Body` (`count(Part)`, `active(Part)`,
-`parts()`), `Effects`, `Powers` and `Directions`. A number the game does not give is 0, a string
-is `""`. [Example 05](examples/eng/05-new-section.md) shows how to turn things on, step by step,
+`parts()`), `Effects`, `Powers`, `Directions` and `ShardLimits`. Numbers that can pass
+4294967295 (GCL progress, credits) are `u64`; credits and prices are in thousandths
+(`credits_milli`). A number the game does not give is 0, a string is `""`.
+[Example 05](examples/eng/05-turn-on-game-data.md) shows how to turn things on, step by step,
 and lists all the sections.
 
-### Acting: `crate::api`
+### Acting: the action functions
 
 Every action of the official API has a function that builds the `Intent`. It has the JS name
 in snake_case, and takes the acting object as its first argument:
@@ -204,19 +215,20 @@ documentation (`cargo doc --open`).
   `{ range: 1, reusePath: 10 }`, and `&[]` leaves them out. The enums are `MoveToOpt`
   (`move_to`), `SpawnOpt` (`spawn_creep`) and the drawing styles of `visual`. A key that does
   not exist, or a value of the wrong type, does not compile.
-- **Constants** (`RESOURCE_*`, `STRUCTURE_*`, body parts...) are the enums of `api::constants`,
+- **Constants** (`RESOURCE_*`, `STRUCTURE_*`, body parts...) are the enums of `constants`,
   generated from the game's constants file. `body_cost` computes the cost of a body.
 - **Any other method** can be called without `api`: `Intent::new(target, "methodName", args)`.
   Nested methods work too: `"spawning.cancel"` calls `target.spawning.cancel()`. An options
   object with free keys is `Opts::new().set("key", value)`.
 
 `api` leaves out on purpose the methods that only read (`find`, `look*`, `PathFinder`...),
-`Memory`/`RawMemory` and `Game.cpu.halt`. The list and the reasons are in `src/api/mod.rs`.
+`Memory`/`RawMemory` and `Game.cpu.halt`. The list and the reasons are in
+`src/engine_not_touch/api/mod.rs`.
 
-### Drawing: `api::visual`
+### Drawing: `visual`
 
 ```rust
-use crate::api::visual::{self, CircleOpt, LineStyle};
+use crate::prelude::*; // visual, CircleOpt, LineStyle...
 
 // h is an enemy, sp a spawn, c a creep
 let style = [
@@ -245,7 +257,7 @@ in the console when it is an error (see [Failed intents](#failed-intents)).
 
 ### Remembering: `BotState`
 
-What must survive from one tick to the next goes in `BotState` (`src/state.rs`):
+What must survive from one tick to the next goes in `BotState` (`src/bot/state.rs`):
 
 - use names and ids as keys, never snapshot indexes;
 - give every field a default (`#[serde(default)]`), so the state saved by an earlier version
@@ -268,7 +280,7 @@ cargo test
 ```
 
 Tests run natively, without Screeps and without WASM. You test a system by building a `World`
-by hand and calling `engine::run(&[&MySystem], &world, &mut state)`, as the examples do.
+by hand and calling `run(&[&MySystem], &world, &mut state)`, as the examples do.
 
 ---
 
@@ -279,7 +291,7 @@ also emailed with `Game.notify`, grouped: at most one email every 60 minutes.
 
 | What happens | What you see | What the bot does |
 |---|---|---|
-| **Rust panic** (`unwrap` on `None`, index out of range, `panic!`...) | `ERROR: Rust panic at src\systems\my.rs:17:13:` with the message and the `log!` lines written before it | the tick's intents are lost; the next tick the VM is restarted (`Game.cpu.halt`) and the state is reloaded from the segment |
+| **Rust panic** (`unwrap` on `None`, index out of range, `panic!`...) | `ERROR: Rust panic at src\bot\my.rs:17:13:` with the message and the `log!` lines written before it | the tick's intents are lost; the next tick the VM is restarted (`Game.cpu.halt`) and the state is reloaded from the segment |
 | **JS and Rust disagree about the snapshot** | a panic that starts with `snapshot error`, says what differs and which file to fix | as above |
 | **JS error while writing the snapshot** (a field that does not exist, a value that is not a whole number) | `ERROR: snapshot not built, tick skipped...` with section, record and position of the value | skips the tick and goes on |
 | **An intent fails** | a line under `[intents] N problem(s) in M intent(s):` | the other intents still run |
@@ -291,7 +303,7 @@ also emailed with `Game.notify`, grouped: at most one email every 60 minutes.
 Example of a panic:
 
 ```text
-ERROR: Rust panic at src\systems\workers.rs:42:31:
+ERROR: Rust panic at src\bot\workers.rs:42:31:
 called `Option::unwrap()` on a `None` value
 log! lines before the panic:
   tick 1234: 5 creeps
@@ -354,22 +366,23 @@ The sections that are on at the start, with their default fields:
 | 4 | towers | `id*, x, y, room*, energy` |
 | 5 | hostiles | `id*, x, y, room*, hits` |
 
-The other 33 sections follow, up to `rooms`, in the order of `Section::ALL`. Sections are
-defined in three places, which must stay in step:
+The other 37 sections follow, up to `outgoing_transactions`, in the order of `Section::ALL`.
+Sections are defined in three places, which must stay in step:
 
 - `SECTIONS` in `js_src/protocol.js`;
-- `Section` and `World` in `src/world.rs`;
-- `Decode` and `decode()` in `src/protocol.rs`.
+- `World`, `World::read` and `Section` in `src/world/mod.rs`;
+- the types and their `Decode` in `src/world/objects.rs`.
 
-All the sections of the game are already in all three, in the same order, and so are their
-fields (as comments when they are off). A list field (a store, a body...) is one string such as
-`"energy:300,H:500"`, written by `storeText`, `bodyText`, `effectsText`, `powersText` or
-`directionsText` in `js_src/protocol.js`.
+All the sections are already in all three, in the same order, and so are their fields (as
+comments when they are off). A list field (a store, a body...) is one string such as
+`"energy:300,H:500"`, written by `storeText`, `bodyText`, `effectsText`, `powersText`,
+`directionsText` or `shardLimitsText` in `js_src/protocol.js`. A `u64` field is two values, the
+high and the low 32 bits, written by `big`.
 
 There is no version number: every tick Rust checks the section keys and order, the number of
 values per record, string indexes and booleans. If something does not add up, the panic
 explains what differs and where to fix it. The number of values can only be checked when a
-section has at least one record. [Example 05](examples/eng/05-new-section.md) walks through
+section has at least one record. [Example 05](examples/eng/05-turn-on-game-data.md) walks through
 turning on a section and its fields, and lists the messages.
 
 Spawning creeps **are** in the snapshot, with `spawning = true`: so Rust counts them and does

@@ -8,7 +8,7 @@ use super::{
     JsOpt,
 };
 use crate::{
-    intent::{Arg, Intent, ObjRef, Place},
+    engine_not_touch::intent::{Arg, Intent, ObjRef, Place},
     world::Pos,
 };
 

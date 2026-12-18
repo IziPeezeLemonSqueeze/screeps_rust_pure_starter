@@ -1,18 +1,18 @@
 // What JS reads from the game: the only JS file to edit when Rust needs new data.
-// SECTIONS MUST list the same sections, in the same order, as `Section` in src/world.rs,
-// and each `write` MUST write the fields that `Decode` in src/protocol.rs reads.
+// SECTIONS MUST list the same sections, in the same order, as `Section` in src/world/mod.rs,
+// and each `write` MUST write the fields that `Decode` in src/world/objects.rs reads.
 // Rust checks keys, order and record length every tick and explains any mismatch.
 //
 // Every section and field of the game is already here, most of them switched off:
 // - `enabled: false`: the section is sent empty and its collect() does not run.
 //   Set it to true to fill its vector in `World`.
 // - a field in a comment, such as `// w(num(c.fatigue)); // fatigue`, is not sent.
-//   To send it, uncomment it here, in the struct (src/world.rs) and in its `Decode`
-//   (src/protocol.rs): the comment at the end is the field name in Rust.
+//   To send it, uncomment it here and in src/world/objects.rs (the struct and its
+//   `Decode`, right below): the comment at the end is the field name in Rust.
 // Each field sent costs CPU every tick: turn on only what your bot uses.
-// docs/examples/eng/05-new-section.md shows how, step by step.
+// docs/examples/eng/05-turn-on-game-data.md shows how, step by step.
 
-// Argument tags of Rust intents. MUST match `tag` in src/intent.rs.
+// Argument tags of Rust intents. MUST match `tag` in src/engine_not_touch/intent.rs.
 // Fixed: a new action needs no new tag and no JS change.
 export const TAG = { UNDEFINED: 0, NUM: 1, BOOL: 2, STR: 3, SNAP: 4, ID: 5, PATH: 6, POS: 7, LIST: 8, MAP: 9 };
 
@@ -52,18 +52,27 @@ function str(x) {
     return x === undefined || x === null ? "" : String(x);
 }
 
-// Writes x, y, room: 3 values. Matches `Reader::pos` in src/protocol.rs.
+// Writes x, y, room: 3 values. Matches `Reader::pos` in src/engine_not_touch/protocol.rs.
 function pos(p, w, s) {
     w(p.x);
     w(p.y);
     w(s(p.roomName));
 }
 
+// Writes a number too big for w() (up to 2^53, such as credits) as 2 values: the high
+// and the low 32 bits. Missing or not a number: 0. Matches `Reader::u64`.
+function big(n, w) {
+    const v = Number.isFinite(Number(n)) ? Math.max(Math.round(Number(n)), 0) : 0;
+    w(Math.floor(v / 4294967296));
+    w(v % 4294967296);
+}
+
 // The position of a power creep that is not spawned: room "".
 const NOWHERE = { x: 0, y: 0, roomName: "" };
 
 // Lists travel as one string, such as "energy:300,H:500".
-// Rust reads them with `Store`, `Body`, `Effects`, `Powers` and `Directions` (src/world/lists.rs).
+// Rust reads them with `Store`, `Body`, `Effects`, `Powers`, `Directions` and `ShardLimits`
+// (src/world/lists.rs).
 
 // Every resource with its amount: "energy:300,H:500". The game lists only resources above 0.
 function storeText(store) {
@@ -91,7 +100,12 @@ function directionsText(directions) {
     return directions ? directions.join(",") : "";
 }
 
-// ---- Records written by two sections (yours and the others')
+// The CPU limit of every shard: "shard0:20,shard3:10".
+function shardLimitsText(limits) {
+    return limits ? Object.keys(limits).map((s) => `${s}:${limits[s]}`).join(",") : "";
+}
+
+// ---- Records written by two sections
 
 // write() of "controllers" and "other_controllers": `Controller`.
 function writeController(ctrl, w, s) {
@@ -151,11 +165,28 @@ function writePowerCreep(pc, w, s) {
     // w(s(effectsText(pc.effects))); // effects
 }
 
-// key:     section name, the same as `Section::key` in src/world.rs.
+// write() of "incoming_transactions" and "outgoing_transactions": `Transaction`.
+function writeTransaction(tx, w, s) {
+    w(s(tx.transactionId));
+    // w(num(tx.time)); // time
+    // w(s(tx.sender ? tx.sender.username : "")); // sender
+    // w(s(tx.recipient ? tx.recipient.username : "")); // recipient
+    // w(s(tx.resourceType)); // resource_type
+    // w(num(tx.amount)); // amount
+    // w(s(str(tx.from))); // from
+    // w(s(str(tx.to))); // to
+    // w(s(str(tx.description))); // description
+    // w(s(tx.order ? tx.order.id : "")); // order_id
+    // w(s(tx.order ? tx.order.type : "")); // order_type
+    // big(tx.order && tx.order.price * 1000, w); // order_price_milli
+}
+
+// key:     section name, the same as `Section::key` in src/world/mod.rs.
 // enabled: false sends the section empty, without running collect() (no CPU).
 // collect: the objects of this tick. Rust refers to them by index: `Section::Creeps.at(i)`.
 // write:   one record. w(n) writes a whole number from 0 to 4294967295 (booleans as 1/0);
 //          s(str) returns the index of a string in the string table, to pass to w.
+//          big(n, w) writes a number above 4294967295 as 2 values.
 //          Every record must write the same number of values: no w() inside an if.
 export const SECTIONS = [
     {
@@ -200,6 +231,7 @@ export const SECTIONS = [
             // w(num(sp.hits)); // hits
             // w(num(sp.hitsMax)); // hits_max
             // w(s(effectsText(sp.effects))); // effects
+            // w(sp.isActive() ? 1 : 0); // is_active
         },
     },
     {
@@ -233,6 +265,7 @@ export const SECTIONS = [
             // w(num(t.hits)); // hits
             // w(num(t.hitsMax)); // hits_max
             // w(s(effectsText(t.effects))); // effects
+            // w(t.isActive() ? 1 : 0); // is_active
         },
     },
     {
@@ -268,6 +301,7 @@ export const SECTIONS = [
             // w(num(e.hits)); // hits
             // w(num(e.hitsMax)); // hits_max
             // w(s(effectsText(e.effects))); // effects
+            // w(e.isActive() ? 1 : 0); // is_active
         },
     },
     {
@@ -282,6 +316,7 @@ export const SECTIONS = [
             // w(num(st.hits)); // hits
             // w(num(st.hitsMax)); // hits_max
             // w(s(effectsText(st.effects))); // effects
+            // w(st.isActive() ? 1 : 0); // is_active
         },
     },
     {
@@ -297,6 +332,7 @@ export const SECTIONS = [
             // w(num(l.hits)); // hits
             // w(num(l.hitsMax)); // hits_max
             // w(s(effectsText(l.effects))); // effects
+            // w(l.isActive() ? 1 : 0); // is_active
         },
     },
     {
@@ -315,6 +351,7 @@ export const SECTIONS = [
             // w(num(lab.hits)); // hits
             // w(num(lab.hitsMax)); // hits_max
             // w(s(effectsText(lab.effects))); // effects
+            // w(lab.isActive() ? 1 : 0); // is_active
         },
     },
     {
@@ -330,6 +367,7 @@ export const SECTIONS = [
             // w(num(term.hits)); // hits
             // w(num(term.hitsMax)); // hits_max
             // w(s(effectsText(term.effects))); // effects
+            // w(term.isActive() ? 1 : 0); // is_active
         },
     },
     {
@@ -346,6 +384,7 @@ export const SECTIONS = [
             // w(num(f.hits)); // hits
             // w(num(f.hitsMax)); // hits_max
             // w(s(effectsText(f.effects))); // effects
+            // w(f.isActive() ? 1 : 0); // is_active
         },
     },
     {
@@ -359,6 +398,7 @@ export const SECTIONS = [
             // w(num(x.hits)); // hits
             // w(num(x.hitsMax)); // hits_max
             // w(s(effectsText(x.effects))); // effects
+            // w(x.isActive() ? 1 : 0); // is_active
         },
     },
     {
@@ -371,6 +411,7 @@ export const SECTIONS = [
             // w(num(o.hits)); // hits
             // w(num(o.hitsMax)); // hits_max
             // w(s(effectsText(o.effects))); // effects
+            // w(o.isActive() ? 1 : 0); // is_active
         },
     },
     {
@@ -387,6 +428,7 @@ export const SECTIONS = [
             // w(num(ps.hits)); // hits
             // w(num(ps.hitsMax)); // hits_max
             // w(s(effectsText(ps.effects))); // effects
+            // w(ps.isActive() ? 1 : 0); // is_active
         },
     },
     {
@@ -404,6 +446,7 @@ export const SECTIONS = [
             // w(num(n.hits)); // hits
             // w(num(n.hitsMax)); // hits_max
             // w(s(effectsText(n.effects))); // effects
+            // w(n.isActive() ? 1 : 0); // is_active
         },
     },
     {
@@ -418,6 +461,7 @@ export const SECTIONS = [
             // w(num(rp.hits)); // hits
             // w(num(rp.hitsMax)); // hits_max
             // w(s(effectsText(rp.effects))); // effects
+            // w(rp.isActive() ? 1 : 0); // is_active
         },
     },
     {
@@ -680,5 +724,57 @@ export const SECTIONS = [
             // w(num(room.energyCapacityAvailable)); // energy_capacity_available
             // w(room.controller && room.controller.my ? 1 : 0); // my
         },
+    },
+    {
+        key: "account",
+        enabled: false,
+        collect: () => [Game],
+        write: (game, w, s) => {
+            w(s(game.shard.name));
+            // w(s(str(game.shard.type))); // shard_type
+            // w(game.shard.ptr ? 1 : 0); // shard_ptr
+            // w(game.shard.access ? 1 : 0); // shard_access
+            // w(num(game.shard.accessTime && game.shard.accessTime / 1000)); // shard_access_time
+            // w(num(game.gcl.level)); // gcl_level
+            // big(game.gcl.progress, w); // gcl_progress
+            // big(game.gcl.progressTotal, w); // gcl_progress_total
+            // w(num(game.gpl && game.gpl.level)); // gpl_level
+            // big(game.gpl && game.gpl.progress, w); // gpl_progress
+            // big(game.gpl && game.gpl.progressTotal, w); // gpl_progress_total
+            // big(game.market.credits * 1000, w); // credits_milli
+            // w(s(storeText(game.resources))); // resources
+            // w(game.cpu.unlocked ? 1 : 0); // cpu_unlocked
+            // w(num(game.cpu.unlockedTime && game.cpu.unlockedTime / 1000)); // cpu_unlocked_time
+            // w(s(shardLimitsText(game.cpu.shardLimits))); // cpu_shard_limits
+        },
+    },
+    {
+        key: "market_orders",
+        enabled: false,
+        collect: () => Object.values(Game.market.orders),
+        write: (o, w, s) => {
+            w(s(o.id));
+            // w(num(o.created)); // created
+            // w(o.active ? 1 : 0); // active
+            // w(s(o.type)); // order_type
+            // w(s(o.resourceType)); // resource_type
+            // w(s(str(o.roomName))); // room_name
+            // w(num(o.amount)); // amount
+            // w(num(o.remainingAmount)); // remaining_amount
+            // w(num(o.totalAmount)); // total_amount
+            // big(o.price * 1000, w); // price_milli
+        },
+    },
+    {
+        key: "incoming_transactions",
+        enabled: false,
+        collect: () => Game.market.incomingTransactions,
+        write: writeTransaction,
+    },
+    {
+        key: "outgoing_transactions",
+        enabled: false,
+        collect: () => Game.market.outgoingTransactions,
+        write: writeTransaction,
     },
 ];

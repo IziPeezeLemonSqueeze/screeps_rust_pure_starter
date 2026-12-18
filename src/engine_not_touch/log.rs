@@ -25,7 +25,7 @@ pub fn take() -> Vec<String> {
 #[macro_export]
 macro_rules! log {
     ($($arg:tt)*) => {
-        $crate::log::write(::std::format!($($arg)*))
+        $crate::engine_not_touch::log::write(::std::format!($($arg)*))
     };
 }
 

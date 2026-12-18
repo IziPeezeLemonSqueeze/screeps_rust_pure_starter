@@ -51,7 +51,7 @@ The task goes in the memory, because it must last from one tick to the next.
 
 ### 1. The task in the memory
 
-In `src/state.rs` we add a new type, `Task`:
+In `src/bot/state.rs` we add a new type, `Task`:
 
 ```rust
 /// What a worker is doing.
@@ -67,11 +67,10 @@ pub enum Task {
 }
 ```
 
-- It is an `enum`, like `Role` in example 02. What is new is that a variant can **hold data**:
-  `Harvest` holds `source_id`, the `id` of the chosen source.
-- Why the `id` and not the position in the list? Because positions change from one tick to the
-  next, while the `id` of an object always stays the same.
-- The default task (`#[default]`) is `Idle`.
+`Task` is an `enum`, like `Role` in example 02, with something new: a variant can **hold data**.
+`Harvest` holds `source_id`, the `id` of the chosen source. Why the `id` and not the position in the
+list? Because positions change from one tick to the next, while the `id` of an object never changes.
+The default task is `Idle`.
 
 Then we add the `task` field to `CreepMem`, and update `new`:
 
@@ -94,17 +93,16 @@ impl CreepMem {
 }
 ```
 
-- `#[serde(default)]` above the field is **important**. The memory saved by example 02 looks
-  like this: `{"creeps":{"worker-1-0":{"role":"Worker"}}}`. There is no `task`. Thanks to
-  `#[serde(default)]`, when Rust loads it, it gives every creep the default task, `Idle`.
-- Without `#[serde(default)]` the loading would fail: the console would show
-  `BotState: segment 0 could not be loaded...` and the bot would start again with an empty memory.
-- `Task::default()` is the default value of `Task`, that is `Idle`. Since `new` is the only
-  place that builds a `CreepMem`, the code of `Bookkeeping` and `Spawns` does not change.
+The new `task` field needs `#[serde(default)]` above it. The memory saved by example 02 looks like
+this: `{"creeps":{"worker-1-0":{"role":"Worker"}}}`, with no `task`. Thanks to `#[serde(default)]`
+it still loads, and every creep gets the default task, `Idle`. Without it the loading would fail:
+the console would show `BotState: segment 0 could not be loaded...` and the bot would start again
+with an empty memory. `new` now also sets the task, and since it is the only place that builds a
+`CreepMem`, the code of `Bookkeeping` and `Spawns` does not change.
 
 ### 2. Finding a source from its id
 
-The `Workers` system starts, in the new file `src/systems/workers.rs`:
+The `Workers` system starts, in the new file `src/bot/workers.rs`:
 
 ```rust
 let world = ctx.world;
@@ -117,16 +115,11 @@ let source_index: HashMap<&str, usize> = world
     .collect();
 ```
 
-The memory holds the `id` of the source, but to give an order we need its position in this
-tick's list (`Section::Sources.at(position)`). This dictionary is the bridge: from the `id` to the
-position.
-
-- `.iter().enumerate()` goes through the sources with their position.
-- `.map(|(i, s)| (s.id, i))` turns every (position, source) pair into the (id, position) pair.
-- `.collect()` gathers the pairs into the dictionary: the first part becomes the key, the second the value.
-
-Now `source_index.get("5bbc...")` gives the position of the source with that `id`, or `None`
-if it is not there in this tick (for example because its room is no longer visible).
+The memory holds the `id` of the source, but to give an order the bot needs its position in this
+tick's list (`Section::Sources.at(position)`). So, at the start of every tick, the system goes
+through the sources of the snapshot and builds a dictionary from `id` to position. Then
+`source_index.get("5bbc...")` gives the position of the source with that `id`, or `None` if it is
+not in this tick's snapshot, for example because its room is no longer visible.
 
 ### 3. Picking the workers
 
@@ -146,13 +139,10 @@ for (i, c) in world.creeps.iter().enumerate() {
 }
 ```
 
-- A creep that is being born, or that already got an order, is skipped.
-- `ctx.out.is_busy(&me)` is true if a system that runs before this one has already given an
-  order to this creep. For now nobody does, but in example 04 it will be needed: so `Workers`
-  does not give more orders to a creep that is already busy.
-- `ctx.state.creeps.get_mut(c.name)` looks for the memory of the creep **to change it** (`get`
-  is only for reading it). If the creep has no memory, it is skipped.
-- `mem.role != Role::Worker`: `!=` means "different from". Non-workers are skipped.
+The loop skips the creeps that are being born, those without memory and those that are not workers.
+It also skips the creeps that an earlier system has already given an order to (`ctx.out.is_busy`):
+nobody does it yet, but in example 04 it will be needed. `get_mut` gives the memory of the creep in
+a form that can be changed (`get` is only for reading it), because the next point updates its task.
 
 ### 4. Updating the task
 
@@ -173,28 +163,15 @@ mem.task = match &mem.task {
 };
 ```
 
-First two handy variables: `empty` and `full`, both `bool`.
+Here the creep moves from one state to the next, as in the table at the start. A harvesting creep
+that is full goes upgrading. An idle or upgrading creep that is empty picks the closest source and
+starts harvesting it, remembering its `id` (`to_owned()` copies it into a `String` for the memory);
+if there are no sources in the room, it stays `Idle`. An idle creep that is not empty has energy, so
+it goes upgrading. In every other case the task stays the same. The result is saved in the memory.
 
-Then a `match` that computes the new task from the old one. Every line with `=>` is an **arm**:
-on the left there is a **pattern** (the case), on the right the new task. Rust checks the arms
-from top to bottom and uses the **first** one that matches:
-
-1. `Task::Harvest { .. } if full => Task::Upgrade`: if it is harvesting (from any source:
-   `{ .. }` means "I do not care about the content") **and** it is full, it moves to upgrading.
-   The `if` after the pattern is called a **guard**: the arm counts only if the condition is true.
-2. `Task::Idle | Task::Upgrade if empty => ...`: if it is idle **or** upgrading (`|` means
-   "or"), **and** it is empty, it must go harvesting. The new task depends on another `match`,
-   on the result of `closest`:
-   - `Some(s)`: there is a source nearby. The task becomes `Harvest`, with the `id` of that source.
-     `to_owned()` copies the `id` from `&str` to `String`, because the memory must keep it after the tick.
-   - `None`: there are no sources in the room. The creep stays `Idle`.
-3. `Task::Idle => Task::Upgrade`: it is idle but **not** empty (arm 2 already took the "empty"
-   case), so it has energy: it goes upgrading.
-4. `task => task.clone()`: all the other cases. A name in place of the pattern takes any value:
-   here the task stays the same. `.clone()` makes a copy of it, because we are reading the task
-   through a reference (`&mem.task`).
-
-`mem.task = match ...;` saves the result in the memory.
+Rust checks the arms of the `match` (the lines with `=>`) from top to bottom, and uses the first one
+that matches. `|` means "or", an `if` after the case adds a condition, `{ .. }` means "whatever it
+holds", and a plain name such as `task` matches anything: that is the last arm, "every other case".
 
 ### 5. Acting on the task
 
@@ -229,17 +206,11 @@ match &mem.task {
 }
 ```
 
-Another `match`, this time on the task just updated:
-
-- `Task::Idle => {}`: no order. `{}` is an empty block.
-- `Task::Harvest { source_id }`: the pattern "opens" the variant and calls its content
-  `source_id`. Then it looks for the source in the dictionary of point 2:
-  - `Some(&s) if ...`: the source is there and the creep is next to it, so it harvests. `&s` in
-    the pattern takes the number out of the reference that `get` returns.
-  - `Some(&s)`: the source is there but far away, so the creep walks to it.
-  - `None`: the source is not in this tick's snapshot (room no longer visible). The task goes
-    back to `Idle` and the next tick the creep will pick another source.
-- `Task::Upgrade`: as in example 01.
+Now the creep does what its task says. An `Idle` creep does nothing. A harvesting creep looks up its
+source in the dictionary of point 2: if it is next to it, it harvests; if it is far away, it walks
+to it. If the source is not in this tick's snapshot (its room is no longer visible), the task goes
+back to `Idle`, and the next tick the creep picks another source. An upgrading creep does what it
+did in example 01.
 
 ### 6. The tests
 
@@ -252,9 +223,6 @@ They are in the complete file, below. The first one is the most interesting:
   The test checks that the order is "harvest from the source at position 1": the worker found
   its source again thanks to the `id`, even though the position changed.
 
-`near.clone()` is needed because `near` is used in both ticks: the first time a copy is passed,
-the second time the original.
-
 The second test, `a_full_worker_goes_upgrading`, starts from a full worker that is harvesting
 and checks that it moves to `Upgrade` and gives the `upgrade_controller` order.
 
@@ -264,10 +232,10 @@ and checks that it moves to `Upgrade` and gives the `upgrade_controller` order.
 
 ### Step 1: the memory
 
-Replace all the content of `src/state.rs` with this:
+Replace all the content of `src/bot/state.rs` with this:
 
 ```rust
-// src/state.rs
+// src/bot/state.rs
 //! State that survives across ticks and global resets (see the rules in the starter's version).
 
 use std::collections::HashMap;
@@ -338,18 +306,14 @@ pub enum Task {
 
 ### Step 2: the Workers system
 
-Create `src/systems/workers.rs`:
+Create `src/bot/workers.rs`:
 
 ```rust
-// src/systems/workers.rs
+// src/bot/workers.rs
 use std::collections::HashMap;
 
-use crate::{
-    api::{creep, MoveToOpt},
-    engine::{Ctx, System},
-    state::{Role, Task},
-    world::{closest, Section},
-};
+use crate::bot::state::{Role, Task};
+use crate::prelude::*;
 
 /// Workers: harvest until full, then upgrade the controller until empty.
 pub struct Workers;
@@ -427,11 +391,7 @@ impl System for Workers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        engine::run,
-        state::{BotState, CreepMem},
-        world::{Controller, Creep, Pos, Source, World},
-    };
+    use crate::bot::state::CreepMem;
 
     fn worker(x: u32, y: u32, used: u32, free: u32) -> Creep<'static> {
         Creep {
@@ -528,17 +488,19 @@ mod tests {
 
 ### Step 3: Workers instead of Harvesters
 
-Replace all the content of `src/systems/mod.rs` with this:
+Replace all the content of `src/bot/mod.rs` with this:
 
 ```rust
-// src/systems/mod.rs
-//! Your bot logic: one `System` per file, listed in `ALL`.
+// src/bot/mod.rs
+//! Your bot: one `System` per file in this folder, listed in `ALL`.
+
+pub mod state;
 
 mod bookkeeping;
 mod spawns;
 mod workers;
 
-use crate::engine::System;
+use crate::prelude::*;
 
 /// Execution order for every tick. Earlier systems push their intents first.
 pub const ALL: &[&dyn System] = &[
@@ -548,7 +510,7 @@ pub const ALL: &[&dyn System] = &[
 ];
 ```
 
-Then **delete** the file `src/systems/harvesters.rs`: it is no longer needed, and `mod.rs` no
+Then **delete** the file `src/bot/harvesters.rs`: it is no longer needed, and `mod.rs` no
 longer names it.
 
 ### Step 4: test and upload

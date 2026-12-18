@@ -5,7 +5,7 @@
 //! calls: use these functions with a position.
 
 use super::constants::{Color, StructureType};
-use crate::intent::{Intent, ObjRef, Place};
+use crate::engine_not_touch::intent::{Intent, ObjRef, Place};
 
 /// `room.createConstructionSite(pos, structureType, [name])`: create a construction site.
 /// `name` is only for spawns. <https://docs.screeps.com/api/#Room.createConstructionSite>

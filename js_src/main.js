@@ -14,7 +14,7 @@ const NOTIFY_INTERVAL = 60;
 // Intent problems listed per tick; the others are only counted.
 const MAX_PROBLEMS_SHOWN = 10;
 
-// Errors go to the console and to your email. The Rust panic hook (src/lib.rs)
+// Errors go to the console and to your email. The Rust panic hook (src/engine_not_touch/wasm.rs)
 // and wasm-bindgen print through console.error, which points here.
 function reportError(...args) {
     const text = args.map((a) => (a instanceof Error ? a.stack : String(a))).join(" ");
@@ -98,7 +98,7 @@ module.exports.loop = function () {
 
     if (!wasmBytes) wasmBytes = require(MODULE_NAME);
     if (!wasmModule) wasmModule = new WebAssembly.Module(wasmBytes);
-    // also runs `start` in src/lib.rs, which installs the panic hook
+    // also runs `start` in src/engine_not_touch/wasm.rs, which installs the panic hook
     if (!wasmInstance) wasmInstance = bot.initSync({ module: wasmModule });
 
     // free the bytes, they are not needed anymore
