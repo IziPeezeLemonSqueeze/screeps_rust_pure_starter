@@ -56,9 +56,8 @@ tick, as long as the room has less than 300. So about every 200 ticks it can mak
 
 ```rust
 use crate::{
-    api::{body_cost, creep, spawn, Part},
+    api::{body_cost, creep, spawn, MoveToOpt, Part},
     engine::{Ctx, System},
-    intent::Opts,
     world::{closest, Section},
 };
 ```
@@ -71,9 +70,9 @@ use crate::{
 | `body_cost` | `api` | computes how much energy a body costs |
 | `creep` | `api` | creep actions: `harvest`, `move_to`, `upgrade_controller`... |
 | `spawn` | `api` | spawn actions: `spawn_creep`... |
+| `MoveToOpt` | `api` | the options of `move_to`, for example `MoveToOpt::Range(1)` (see point 8) |
 | `Part` | `api` | body parts: `Part::Work`, `Part::Carry`, `Part::Move`... |
 | `Ctx`, `System` | `engine` | the context of the tick and the "contract" of a system (see point 3) |
-| `Opts` | `intent` | the options of an action, for example `{ range: 1 }` |
 | `closest` | `world` | finds the closest element of a list |
 | `Section` | `world` | the names of the snapshot lists: `Section::Creeps`... |
 
@@ -136,12 +135,8 @@ if world.creeps.len() < MAX_CREEPS {
         .position(|s| !s.spawning && s.energy_available >= body_cost(&BODY));
     if let Some(i) = free {
         let name = format!("harvester-{}", world.time);
-        ctx.out.push(spawn::spawn_creep(
-            Section::Spawns.at(i),
-            &BODY,
-            &name,
-            None,
-        ));
+        ctx.out
+            .push(spawn::spawn_creep(Section::Spawns.at(i), &BODY, &name, &[]));
     }
 }
 ```
@@ -172,12 +167,16 @@ Line by line:
   are replaced by the value that follows, the tick number. The result is for example
   `"harvester-12345"`. Every creep must have a unique name: the tick number guarantees it,
   because here at most one creep is made per tick.
-- `ctx.out.push(spawn::spawn_creep(Section::Spawns.at(i), &BODY, &name, None));`:
+- `ctx.out.push(spawn::spawn_creep(Section::Spawns.at(i), &BODY, &name, &[]));`:
   - `spawn::spawn_creep(...)` builds the order "spawn, make a creep with this body and this
     name". In the game it is the function `spawnCreep(body, name, opts)`.
   - `Section::Spawns.at(i)` is the spawn at position `i` in the list of spawns.
-  - `None` means "no options": the third parameter of `spawnCreep` is optional, and `None` leaves it out.
+  - `&[]` means "no options": `[]` is an empty list, and `&` lends it, as with `&BODY`. The
+    options of `spawnCreep` are optional, and an empty list leaves them out. Point 8 shows how
+    to write options.
   - `ctx.out.push(...)` puts the order in the queue. JS will run it at the end of the tick.
+- `ctx.out` and `.push(...)` are on two lines only because the line was long: it is the same as
+  `ctx.out.push(...)`.
 
 ### 5. Going through the creeps
 
@@ -248,9 +247,9 @@ let Some(s) = source else { continue };
 if at_source {
     ctx.out.push(creep::harvest(me, Section::Sources.at(s)));
 } else {
-    let opts = Opts::new().set("range", 1);
+    let opts = [MoveToOpt::Range(1)];
     ctx.out
-        .push(creep::move_to(me, Section::Sources.at(s), Some(opts)));
+        .push(creep::move_to(me, Section::Sources.at(s), &opts));
 }
 ```
 
@@ -261,16 +260,22 @@ if at_source {
   otherwise it runs the block after `else`.
 - `creep::harvest(me, Section::Sources.at(s))`: orders the creep to harvest from source `s`.
   In the game it is `creep.harvest(source)`. Every `WORK` part harvests 2 energy per tick.
-- `creep::move_to(me, target, Some(opts))`: orders the creep to walk to the target. In the
+- `creep::move_to(me, target, &opts)`: orders the creep to walk to the target. In the
   game it is `creep.moveTo(target, opts)`: the game computes the path and moves the creep one
   step every tick.
-- `Opts::new().set("range", 1)` builds the options of `moveTo`. In JavaScript it would be
-  `{ range: 1 }`: "stop when you are at distance 1", that is next to it. The option names
-  (`range`) are the ones of the official game documentation.
-- `Some(opts)`: the options are optional, so they go inside an `Option`. `Some(...)` means
-  "there are some", `None` would mean "there are none".
-- `ctx.out` and `.push(...)` are on two lines only because the line was long: it is the same as
-  `ctx.out.push(...)`.
+- `let opts = [MoveToOpt::Range(1)];` builds the options of `moveTo`. In JavaScript it would
+  be `{ range: 1 }`: "stop when you are at distance 1", that is next to it.
+  - The square brackets `[ ]` make an array, like `BODY` in point 2: here, a list with one option.
+  - `MoveToOpt::Range(1)` is one option. `MoveToOpt` holds all the options of `moveTo`, with
+    the names of the official game documentation: `Range` is `range`, `ReusePath` is
+    `reusePath`... In parentheses goes the value, of the type that option wants: a number for
+    `Range`, `true` or `false` for `IgnoreCreeps`.
+  - More options go in the same list, separated by commas:
+    `[MoveToOpt::Range(1), MoveToOpt::IgnoreCreeps(true)]`.
+  - An option that does not exist, or a value of the wrong type, does not compile: you find
+    out right away. With rust-analyzer, when you type `MoveToOpt::` the editor lists them all.
+- `&opts` lends the list to `move_to`, as `&BODY` does in point 4. With no options it would be
+  `&[]`.
 
 ### 9. Upgrading the controller
 
@@ -282,9 +287,9 @@ if c.pos.in_range_to(&world.controllers[k].pos, 3) {
     ctx.out
         .push(creep::upgrade_controller(me, Section::Controllers.at(k)));
 } else {
-    let opts = Opts::new().set("range", 3);
+    let opts = [MoveToOpt::Range(3)];
     ctx.out
-        .push(creep::move_to(me, Section::Controllers.at(k), Some(opts)));
+        .push(creep::move_to(me, Section::Controllers.at(k), &opts));
 }
 ```
 
@@ -387,9 +392,8 @@ points 1-10, put together:
 //! No state: every decision comes from this tick's snapshot.
 
 use crate::{
-    api::{body_cost, creep, spawn, Part},
+    api::{body_cost, creep, spawn, MoveToOpt, Part},
     engine::{Ctx, System},
-    intent::Opts,
     world::{closest, Section},
 };
 
@@ -411,12 +415,8 @@ impl System for Harvesters {
                 .position(|s| !s.spawning && s.energy_available >= body_cost(&BODY));
             if let Some(i) = free {
                 let name = format!("harvester-{}", world.time);
-                ctx.out.push(spawn::spawn_creep(
-                    Section::Spawns.at(i),
-                    &BODY,
-                    &name,
-                    None,
-                ));
+                ctx.out
+                    .push(spawn::spawn_creep(Section::Spawns.at(i), &BODY, &name, &[]));
             }
         }
 
@@ -434,9 +434,9 @@ impl System for Harvesters {
                 if at_source {
                     ctx.out.push(creep::harvest(me, Section::Sources.at(s)));
                 } else {
-                    let opts = Opts::new().set("range", 1);
+                    let opts = [MoveToOpt::Range(1)];
                     ctx.out
-                        .push(creep::move_to(me, Section::Sources.at(s), Some(opts)));
+                        .push(creep::move_to(me, Section::Sources.at(s), &opts));
                 }
             } else {
                 let Some(k) = closest(c.pos, &world.controllers) else {
@@ -446,9 +446,9 @@ impl System for Harvesters {
                     ctx.out
                         .push(creep::upgrade_controller(me, Section::Controllers.at(k)));
                 } else {
-                    let opts = Opts::new().set("range", 3);
+                    let opts = [MoveToOpt::Range(3)];
                     ctx.out
-                        .push(creep::move_to(me, Section::Controllers.at(k), Some(opts)));
+                        .push(creep::move_to(me, Section::Controllers.at(k), &opts));
                 }
             }
         }

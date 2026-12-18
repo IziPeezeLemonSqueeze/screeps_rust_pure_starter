@@ -207,9 +207,9 @@ match &mem.task {
             ctx.out.push(creep::harvest(me, Section::Sources.at(s)));
         }
         Some(&s) => {
-            let opts = Opts::new().set("range", 1);
+            let opts = [MoveToOpt::Range(1)];
             ctx.out
-                .push(creep::move_to(me, Section::Sources.at(s), Some(opts)));
+                .push(creep::move_to(me, Section::Sources.at(s), &opts));
         }
         // the source is not visible anymore: choose again next tick
         None => mem.task = Task::Idle,
@@ -220,12 +220,9 @@ match &mem.task {
                 ctx.out
                     .push(creep::upgrade_controller(me, Section::Controllers.at(k)));
             } else {
-                let opts = Opts::new().set("range", 3);
-                ctx.out.push(creep::move_to(
-                    me,
-                    Section::Controllers.at(k),
-                    Some(opts),
-                ));
+                let opts = [MoveToOpt::Range(3)];
+                ctx.out
+                    .push(creep::move_to(me, Section::Controllers.at(k), &opts));
             }
         }
     }
@@ -348,9 +345,8 @@ Create `src/systems/workers.rs`:
 use std::collections::HashMap;
 
 use crate::{
-    api::creep,
+    api::{creep, MoveToOpt},
     engine::{Ctx, System},
-    intent::Opts,
     state::{Role, Task},
     world::{closest, Section},
 };
@@ -404,9 +400,9 @@ impl System for Workers {
                         ctx.out.push(creep::harvest(me, Section::Sources.at(s)));
                     }
                     Some(&s) => {
-                        let opts = Opts::new().set("range", 1);
+                        let opts = [MoveToOpt::Range(1)];
                         ctx.out
-                            .push(creep::move_to(me, Section::Sources.at(s), Some(opts)));
+                            .push(creep::move_to(me, Section::Sources.at(s), &opts));
                     }
                     // the source is not visible anymore: choose again next tick
                     None => mem.task = Task::Idle,
@@ -417,12 +413,9 @@ impl System for Workers {
                             ctx.out
                                 .push(creep::upgrade_controller(me, Section::Controllers.at(k)));
                         } else {
-                            let opts = Opts::new().set("range", 3);
-                            ctx.out.push(creep::move_to(
-                                me,
-                                Section::Controllers.at(k),
-                                Some(opts),
-                            ));
+                            let opts = [MoveToOpt::Range(3)];
+                            ctx.out
+                                .push(creep::move_to(me, Section::Controllers.at(k), &opts));
                         }
                     }
                 }

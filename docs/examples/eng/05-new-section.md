@@ -613,8 +613,8 @@ let site = Section::ConstructionSites.at(k);
 if c.pos.in_range_to(&world.construction_sites[k].pos, 3) {
     ctx.out.push(creep::build(me, site));
 } else {
-    let opts = Opts::new().set("range", 3);
-    ctx.out.push(creep::move_to(me, site, Some(opts)));
+    let opts = [MoveToOpt::Range(3)];
+    ctx.out.push(creep::move_to(me, site, &opts));
 }
 ```
 

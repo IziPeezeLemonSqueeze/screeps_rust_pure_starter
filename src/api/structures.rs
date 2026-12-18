@@ -38,21 +38,52 @@ pub mod controller {
 /// `StructureSpawn`: <https://docs.screeps.com/api/#StructureSpawn>.
 pub mod spawn {
     use crate::{
-        api::constants::Part,
-        intent::{Arg, Intent, ObjRef, Opts},
+        api::{
+            constants::{Direction, Part},
+            optional, JsOpt,
+        },
+        intent::{Arg, Intent, ObjRef},
     };
 
     /// `spawn.spawnCreep(body, name, [opts])`: start spawning a creep. `name` must be unique.
-    /// `opts` keys, from the docs: `memory`, `energyStructures` (list of objects),
-    /// `dryRun` (bool), `directions` (list of `Direction`).
+    /// `opts` is a list of `SpawnOpt`, for example
+    /// `&[SpawnOpt::Directions(vec![Direction::Top])]`; `&[]` for none.
     /// <https://docs.screeps.com/api/#StructureSpawn.spawnCreep>
-    pub fn spawn_creep(spawn: ObjRef, body: &[Part], name: &str, opts: Option<Opts>) -> Intent {
+    pub fn spawn_creep(spawn: ObjRef, body: &[Part], name: &str, opts: &[SpawnOpt]) -> Intent {
         let body: Vec<Arg> = body.iter().map(|&p| p.into()).collect();
         Intent::new(
             spawn,
             "spawnCreep",
-            vec![Arg::List(body), name.into(), opts.into()],
+            vec![Arg::List(body), name.into(), optional(opts)],
         )
+    }
+
+    /// One option of `spawn_creep` (the `opts` of `spawnCreep`): each variant is a key of the
+    /// official docs, with the type of value it wants.
+    ///
+    /// `memory` is left out: the bot's memory is `BotState`, not `Memory`.
+    /// <https://docs.screeps.com/api/#StructureSpawn.spawnCreep>
+    #[derive(Debug, Clone, PartialEq)]
+    pub enum SpawnOpt {
+        /// `energyStructures`: the spawns and extensions to take the energy from, in this
+        /// order. Without it, the game takes it from all of them in the room.
+        EnergyStructures(Vec<ObjRef>),
+        /// `dryRun`: only check if the creep could be spawned. Nothing is spawned, and the
+        /// result code says why not.
+        DryRun(bool),
+        /// `directions`: where the new creep may step when it leaves the spawn.
+        /// Example: `vec![Direction::Top, Direction::TopRight]`.
+        Directions(Vec<Direction>),
+    }
+
+    impl JsOpt for SpawnOpt {
+        fn entry(&self) -> (&'static str, Arg) {
+            match self {
+                SpawnOpt::EnergyStructures(list) => ("energyStructures", list.clone().into()),
+                SpawnOpt::DryRun(v) => ("dryRun", (*v).into()),
+                SpawnOpt::Directions(list) => ("directions", list.clone().into()),
+            }
+        }
     }
 
     /// `spawn.recycleCreep(target)`: kill an adjacent creep and drop part of the resources spent on it.

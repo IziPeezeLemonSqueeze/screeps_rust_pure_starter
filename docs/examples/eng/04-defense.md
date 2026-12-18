@@ -89,9 +89,9 @@ for (i, c) in world.creeps.iter().enumerate() {
     if c.pos.is_near_to(&world.hostiles[h].pos) {
         ctx.out.push(creep::attack(me, Section::Hostiles.at(h)));
     } else {
-        let opts = Opts::new().set("range", 1);
+        let opts = [MoveToOpt::Range(1)];
         ctx.out
-            .push(creep::move_to(me, Section::Hostiles.at(h), Some(opts)));
+            .push(creep::move_to(me, Section::Hostiles.at(h), &opts));
     }
 }
 ```
@@ -243,9 +243,8 @@ Create `src/systems/defenders.rs`:
 ```rust
 // src/systems/defenders.rs
 use crate::{
-    api::creep,
+    api::{creep, MoveToOpt},
     engine::{Ctx, System},
-    intent::Opts,
     state::Role,
     world::{closest, Section},
 };
@@ -268,9 +267,9 @@ impl System for Defenders {
             if c.pos.is_near_to(&world.hostiles[h].pos) {
                 ctx.out.push(creep::attack(me, Section::Hostiles.at(h)));
             } else {
-                let opts = Opts::new().set("range", 1);
+                let opts = [MoveToOpt::Range(1)];
                 ctx.out
-                    .push(creep::move_to(me, Section::Hostiles.at(h), Some(opts)));
+                    .push(creep::move_to(me, Section::Hostiles.at(h), &opts));
             }
         }
     }
@@ -318,7 +317,7 @@ mod tests {
             vec![creep::move_to(
                 me.clone(),
                 enemy.clone(),
-                Some(Opts::new().set("range", 1))
+                &[MoveToOpt::Range(1)]
             )]
         );
 

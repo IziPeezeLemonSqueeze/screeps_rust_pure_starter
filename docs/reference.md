@@ -184,12 +184,16 @@ documentation (`cargo doc --open`).
   any object with an id (`Game.getObjectById`), or `ObjRef::creep(name)`, `ObjRef::spawn(name)`,
   `ObjRef::room(name)`, `ObjRef::flag(name)`, `ObjRef::power_creep(name)`.
 - **Optional arguments** are `Option`: with `None` they are left out, as in JS.
-- **Options** (`opts`) are `Opts::new().set("range", 1).set("reusePath", 10)`, with the keys of
-  the official documentation.
+- **Options** (`opts`, `style`) are lists of typed options, one enum per function, with the
+  keys of the official documentation: `&[MoveToOpt::Range(1), MoveToOpt::ReusePath(10)]` is
+  `{ range: 1, reusePath: 10 }`, and `&[]` leaves them out. The enums are `MoveToOpt`
+  (`move_to`), `SpawnOpt` (`spawn_creep`) and the drawing styles of `visual`. A key that does
+  not exist, or a value of the wrong type, does not compile.
 - **Constants** (`RESOURCE_*`, `STRUCTURE_*`, body parts...) are the enums of `api::constants`,
   generated from the game's constants file. `body_cost` computes the cost of a body.
 - **Any other method** can be called without `api`: `Intent::new(target, "methodName", args)`.
-  Nested methods work too: `"spawning.cancel"` calls `target.spawning.cancel()`.
+  Nested methods work too: `"spawning.cancel"` calls `target.spawning.cancel()`. An options
+  object with free keys is `Opts::new().set("key", value)`.
 
 `api` leaves out on purpose the methods that only read (`find`, `look*`, `PathFinder`...),
 `Memory`/`RawMemory` and `Game.cpu.halt`. The list and the reasons are in `src/api/mod.rs`.
@@ -197,11 +201,17 @@ documentation (`cargo doc --open`).
 ### Drawing: `api::visual`
 
 ```rust
+use crate::api::visual::{self, CircleOpt, LineStyle};
+
 // h is an enemy, sp a spawn, c a creep
-let style = Opts::new().set("radius", 0.5).set("stroke", "#ff0000");
-ctx.out.push(visual::circle(h.pos.room, h.pos.x, h.pos.y, Some(style)));
-ctx.out.push(visual::text(c.pos.room, c.name, c.pos.x, f64::from(c.pos.y) - 0.6, None));
-ctx.out.push(visual::map::line(sp.pos, c.pos, None));
+let style = [
+    CircleOpt::Radius(0.5),
+    CircleOpt::Stroke("#ff0000"),
+    CircleOpt::LineStyle(LineStyle::Dashed),
+];
+ctx.out.push(visual::circle(h.pos.room, h.pos.x, h.pos.y, &style));
+ctx.out.push(visual::text(c.pos.room, c.name, c.pos.x, f64::from(c.pos.y) - 0.6, &[]));
+ctx.out.push(visual::map::line(sp.pos, c.pos, &[]));
 ```
 
 - A drawing lasts one tick: draw it again every tick you want to see it.
@@ -210,7 +220,10 @@ ctx.out.push(visual::map::line(sp.pos, c.pos, None));
   a creep.
 - The game adds no CPU cost besides serializing the shapes, up to 500 KB per room (1000 KB on
   the map) per tick. Each shape is one intent.
-- The style keys and their defaults are listed on each function (`cargo doc --open`).
+- Every shape has its style enum: `LineOpt`, `CircleOpt`, `RectOpt`, `PolyOpt`, `TextOpt`
+  (`map::TextOpt` on the map), with `LineStyle` and `Align` for the fixed values. Each variant
+  shows its key and its default (`cargo doc --open`). `&[]` draws with the defaults.
+- Colors are text, such as `"#ff0000"`; sizes and opacity are `f64`: write `1.0`, not `1`.
 
 The result of a call (`OK`, `ERR_NOT_IN_RANGE`...) **does not come back to Rust**: JS prints it
 in the console when it is an error (see [Failed intents](#failed-intents)).
@@ -366,12 +379,12 @@ Strings (method names, creep names, option keys...) go in an output table, which
 
 The tags are fixed: adding an action needs no new tags. The target uses the same format
 (`SNAP`, `ID` or `PATH`). Trailing `UNDEFINED` arguments are not sent, so an optional parameter
-left as `None` is really left out.
+left as `None`, or an empty options list `&[]`, is really left out.
 
 Example:
 
 ```rust
-spawn::spawn_creep(Section::Spawns.at(0), &[Part::Attack, Part::Move], "defender-100-0", None)
+spawn::spawn_creep(Section::Spawns.at(0), &[Part::Attack, Part::Move], "defender-100-0", &[])
 ```
 
 becomes in JS:

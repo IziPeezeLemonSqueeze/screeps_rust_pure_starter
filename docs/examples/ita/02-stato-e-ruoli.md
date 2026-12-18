@@ -321,12 +321,8 @@ if body.is_empty() {
 
 ```rust
 let name = format!("{}-{}-{}", role.prefix(), world.time, i);
-ctx.out.push(spawn::spawn_creep(
-    Section::Spawns.at(i),
-    &body,
-    &name,
-    None,
-));
+ctx.out
+    .push(spawn::spawn_creep(Section::Spawns.at(i), &body, &name, &[]));
 ctx.state.creeps.insert(name, CreepMem::new(role));
 *count.entry((room, role)).or_default() += 1;
 *spent.entry(room).or_default() += body_cost(&body);
@@ -560,12 +556,8 @@ impl System for Spawns {
             }
 
             let name = format!("{}-{}-{}", role.prefix(), world.time, i);
-            ctx.out.push(spawn::spawn_creep(
-                Section::Spawns.at(i),
-                &body,
-                &name,
-                None,
-            ));
+            ctx.out
+                .push(spawn::spawn_creep(Section::Spawns.at(i), &body, &name, &[]));
             ctx.state.creeps.insert(name, CreepMem::new(role));
             *count.entry((room, role)).or_default() += 1;
             *spent.entry(room).or_default() += body_cost(&body);
@@ -625,7 +617,7 @@ mod tests {
                 Section::Spawns.at(0),
                 &body,
                 "worker-77-0",
-                None
+                &[]
             )]
         );
         assert_eq!(state.creeps["worker-77-0"].role, Role::Worker);
@@ -671,9 +663,8 @@ Sostituisci tutto il contenuto di `src/systems/harvesters.rs` con questo:
 //! Example 01 for workers only: spawning moved to `Spawns`.
 
 use crate::{
-    api::creep,
+    api::{creep, MoveToOpt},
     engine::{Ctx, System},
-    intent::Opts,
     state::Role,
     world::{closest, Section},
 };
@@ -700,9 +691,9 @@ impl System for Harvesters {
                 if at_source {
                     ctx.out.push(creep::harvest(me, Section::Sources.at(s)));
                 } else {
-                    let opts = Opts::new().set("range", 1);
+                    let opts = [MoveToOpt::Range(1)];
                     ctx.out
-                        .push(creep::move_to(me, Section::Sources.at(s), Some(opts)));
+                        .push(creep::move_to(me, Section::Sources.at(s), &opts));
                 }
             } else {
                 let Some(k) = closest(c.pos, &world.controllers) else {
@@ -712,9 +703,9 @@ impl System for Harvesters {
                     ctx.out
                         .push(creep::upgrade_controller(me, Section::Controllers.at(k)));
                 } else {
-                    let opts = Opts::new().set("range", 3);
+                    let opts = [MoveToOpt::Range(3)];
                     ctx.out
-                        .push(creep::move_to(me, Section::Controllers.at(k), Some(opts)));
+                        .push(creep::move_to(me, Section::Controllers.at(k), &opts));
                 }
             }
         }

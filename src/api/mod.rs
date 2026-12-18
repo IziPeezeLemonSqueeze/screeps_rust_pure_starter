@@ -6,6 +6,9 @@
 //! - The first argument is the object that acts: `Section::Creeps.at(i)`, `ObjRef::creep(name)`,
 //!   `ObjRef::id(id)`... See `crate::intent::ObjRef`.
 //! - Optional JS arguments are `Option`s: `None` leaves them out.
+//! - Options objects (`opts`, `style`) are lists of typed options, one enum per function, with
+//!   the keys of the official docs: `&[MoveToOpt::Range(1)]` is `{ range: 1 }`. `&[]` leaves
+//!   them out. The enums: `MoveToOpt`, `SpawnOpt` and, in `visual`, the drawing styles.
 //! - Constant arguments (`RESOURCE_*`, `STRUCTURE_*`...) are the enums in `constants`,
 //!   generated from the game's own constants file.
 //!
@@ -33,10 +36,41 @@ mod structures;
 pub mod visual;
 
 pub use constants::*;
+pub use creep::MoveToOpt;
+pub use structures::spawn::SpawnOpt;
 pub use structures::{
     controller, factory, lab, link, nuker, observer, power_spawn, rampart, spawn, spawning,
     structure, terminal, tower,
 };
+
+use crate::intent::Arg;
+
+/// One typed option (`MoveToOpt`, `SpawnOpt`, a drawing style...): its key in the official
+/// docs and its value.
+trait JsOpt {
+    fn entry(&self) -> (&'static str, Arg);
+}
+
+/// A list of options as a JS object: `[MoveToOpt::Range(1)]` -> `{ range: 1 }`.
+fn object<T: JsOpt>(list: &[T]) -> Arg {
+    Arg::Map(
+        list.iter()
+            .map(|o| {
+                let (key, value) = o.entry();
+                (key.to_owned(), value)
+            })
+            .collect(),
+    )
+}
+
+/// An optional options parameter: an empty list leaves it out, like `undefined` in JS.
+fn optional<T: JsOpt>(list: &[T]) -> Arg {
+    if list.is_empty() {
+        Arg::Undefined
+    } else {
+        object(list)
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -67,7 +101,7 @@ mod tests {
 
     #[test]
     fn spawn_creep_sends_part_names() {
-        let i = spawn::spawn_creep(Section::Spawns.at(0), &[Part::Work, Part::Move], "w1", None);
+        let i = spawn::spawn_creep(Section::Spawns.at(0), &[Part::Work, Part::Move], "w1", &[]);
         assert_eq!(
             i,
             Intent::new(
@@ -120,27 +154,75 @@ mod tests {
             }
         );
         assert_eq!(i.args[1], "road".into());
-        let i = creep::move_to(
-            Section::Creeps.at(0),
-            Section::Sources.at(2),
-            Some(Opts::new().set("range", 1u32)),
-        );
+        let i = creep::move_to(Section::Creeps.at(0), Section::Sources.at(2), &[]);
         assert_eq!(i.args[0], Section::Sources.at(2).into());
     }
 
     #[test]
+    fn typed_options_become_the_js_object() {
+        let i = creep::move_to(
+            Section::Creeps.at(0),
+            Section::Sources.at(2),
+            &[MoveToOpt::Range(1), MoveToOpt::VisualizePathStyle(vec![])],
+        );
+        assert_eq!(
+            i.args[1],
+            Opts::new()
+                .set("range", 1u32)
+                .set("visualizePathStyle", Opts::new())
+                .into()
+        );
+        let i = spawn::spawn_creep(
+            Section::Spawns.at(0),
+            &[Part::Move],
+            "s1",
+            &[
+                SpawnOpt::Directions(vec![Direction::Top, Direction::TopLeft]),
+                SpawnOpt::EnergyStructures(vec![ObjRef::id("ext1")]),
+                SpawnOpt::DryRun(true),
+            ],
+        );
+        assert_eq!(
+            i.args[2],
+            Opts::new()
+                .set("directions", vec![1u32, 8])
+                .set("energyStructures", vec![ObjRef::id("ext1")])
+                .set("dryRun", true)
+                .into()
+        );
+        // no options: the parameter is left out
+        assert_eq!(
+            creep::move_to(Section::Creeps.at(0), Section::Sources.at(2), &[]).args[1],
+            Arg::Undefined
+        );
+    }
+
+    #[test]
     fn visuals_draw_in_the_room_or_on_the_map() {
-        let style = Opts::new().set("radius", 0.5);
-        let i = visual::circle("W1N1", 10u32, 20.5, Some(style.clone()));
+        use visual::{CircleOpt, LineStyle, TextOpt};
+        let style = [
+            CircleOpt::Radius(0.5),
+            CircleOpt::LineStyle(LineStyle::Dashed),
+        ];
+        let i = visual::circle("W1N1", 10u32, 20.5, &style);
         assert_eq!(
             i,
             Intent::new(
                 ObjRef::room("W1N1"),
                 "visual.circle",
-                vec![10.0.into(), 20.5.into(), style.into()]
+                vec![
+                    10.0.into(),
+                    20.5.into(),
+                    Opts::new()
+                        .set("radius", 0.5)
+                        .set("lineStyle", "dashed")
+                        .into()
+                ]
             )
         );
-        let i = visual::poly("W1N1", &[(1.0, 2.0), (3.0, 4.5)], None);
+        let i = visual::text("W1N1", "hi", 1u32, 2u32, &[TextOpt::FontSize(0.7)]);
+        assert_eq!(i.args[3], Opts::new().set("font", 0.7).into());
+        let i = visual::poly("W1N1", &[(1.0, 2.0), (3.0, 4.5)], &[]);
         assert_eq!(
             i.args,
             vec![
@@ -149,10 +231,15 @@ mod tests {
             ]
         );
         let from = Pos::new(1, 2, "W1N1");
-        let i = visual::map::line(from, Pos::new(3, 4, "W2N1"), None);
+        let i = visual::map::line(from, Pos::new(3, 4, "W2N1"), &[]);
         assert_eq!(i.target, ObjRef::path(&["Game", "map", "visual"]));
         assert_eq!(i.method, "line");
         assert_eq!(i.args[0], from.into());
+        let style = [visual::map::TextOpt::FontStyle(
+            visual::map::FontStyle::Italic,
+        )];
+        let i = visual::map::text("hi", from, &style);
+        assert_eq!(i.args[2], Opts::new().set("fontStyle", "italic").into());
     }
 
     #[test]

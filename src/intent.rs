@@ -180,11 +180,12 @@ pub trait Place: Into<Arg> {}
 impl Place for ObjRef {}
 impl Place for Pos<'_> {}
 
-/// An options object, such as the `opts` of `moveTo` or `spawnCreep`.
+/// A JS object with free keys, for calls you build yourself with `Intent::new`.
+/// The `api` functions take typed options instead (`MoveToOpt`, `SpawnOpt`...).
 /// Keys are the names in the official docs:
 ///
 /// ```ignore
-/// Opts::new().set("range", 1).set("reusePath", 10)
+/// Opts::new().set("range", 1).set("reusePath", 10) // { range: 1, reusePath: 10 }
 /// ```
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Opts(Vec<(String, Arg)>);
