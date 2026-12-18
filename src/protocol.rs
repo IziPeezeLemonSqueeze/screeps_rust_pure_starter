@@ -7,8 +7,10 @@
 //! [key, len, n, record × n]   // one block per section, in `Section` order
 //! ```
 //!
-//! `key` is the section name (a string), `len` the number of values per record.
-//! A string field holds an index into the string table.
+//! `key` is the section name (a string), `len` the number of values per record
+//! (JS counts it on the first record, so it is 0 when `n` is 0).
+//! A string field holds an index into the string table. A section switched off
+//! in js_src/protocol.js arrives with `n` = 0.
 //!
 //! Every tick `decode` checks that JS and Rust agree: section keys and order,
 //! values per record, string indexes. Any mismatch panics with a message that
@@ -190,6 +192,10 @@ pub trait Decode<'a>: Sized {
     fn decode(r: &mut Reader<'_, 'a>) -> Self;
 }
 
+// The lines in comments read fields that JS does not send yet. Uncomment one together
+// with its field in src/world.rs and its `w(...)` line in js_src/protocol.js.
+// A list (`Store`, `Body`...) travels as one string: `Store(r.str())`.
+
 impl<'a> Decode<'a> for Creep<'a> {
     fn decode(r: &mut Reader<'_, 'a>) -> Self {
         Creep {
@@ -198,6 +204,16 @@ impl<'a> Decode<'a> for Creep<'a> {
             energy_used: r.u32(),
             energy_free: r.u32(),
             spawning: r.bool(),
+            // id: r.str(),
+            // body: Body(r.str()),
+            // fatigue: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // saying: r.str(),
+            // store: Store(r.str()),
+            // store_capacity: r.u32(),
+            // ticks_to_live: r.u32(),
+            // effects: Effects(r.str()),
         }
     }
 }
@@ -210,6 +226,16 @@ impl<'a> Decode<'a> for Spawn<'a> {
             energy_available: r.u32(),
             energy_capacity: r.u32(),
             spawning: r.bool(),
+            // id: r.str(),
+            // store_energy: r.u32(),
+            // store_energy_capacity: r.u32(),
+            // spawning_name: r.str(),
+            // spawning_need_time: r.u32(),
+            // spawning_remaining_time: r.u32(),
+            // spawning_directions: Directions(r.str()),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
         }
     }
 }
@@ -219,6 +245,10 @@ impl<'a> Decode<'a> for Source<'a> {
         Source {
             id: r.str(),
             pos: r.pos(),
+            // energy: r.u32(),
+            // energy_capacity: r.u32(),
+            // ticks_to_regeneration: r.u32(),
+            // effects: Effects(r.str()),
         }
     }
 }
@@ -228,6 +258,24 @@ impl<'a> Decode<'a> for Controller<'a> {
         Controller {
             id: r.str(),
             pos: r.pos(),
+            // level: r.u32(),
+            // progress: r.u32(),
+            // progress_total: r.u32(),
+            // ticks_to_downgrade: r.u32(),
+            // upgrade_blocked: r.u32(),
+            // safe_mode: r.u32(),
+            // safe_mode_available: r.u32(),
+            // safe_mode_cooldown: r.u32(),
+            // is_power_enabled: r.bool(),
+            // reservation_username: r.str(),
+            // reservation_ticks_to_end: r.u32(),
+            // sign_username: r.str(),
+            // sign_text: r.str(),
+            // sign_time: r.u32(),
+            // sign_datetime: r.u32(),
+            // my: r.bool(),
+            // owner: r.str(),
+            // effects: Effects(r.str()),
         }
     }
 }
@@ -238,6 +286,10 @@ impl<'a> Decode<'a> for Tower<'a> {
             id: r.str(),
             pos: r.pos(),
             energy: r.u32(),
+            // energy_capacity: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
         }
     }
 }
@@ -248,6 +300,452 @@ impl<'a> Decode<'a> for Hostile<'a> {
             id: r.str(),
             pos: r.pos(),
             hits: r.u32(),
+            // name: r.str(),
+            // owner: r.str(),
+            // body: Body(r.str()),
+            // fatigue: r.u32(),
+            // hits_max: r.u32(),
+            // spawning: r.bool(),
+            // saying: r.str(),
+            // store: Store(r.str()),
+            // store_capacity: r.u32(),
+            // ticks_to_live: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Extension<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Extension {
+            id: r.str(),
+            pos: r.pos(),
+            // energy: r.u32(),
+            // energy_capacity: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Storage<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Storage {
+            id: r.str(),
+            pos: r.pos(),
+            // store: Store(r.str()),
+            // store_capacity: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Link<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Link {
+            id: r.str(),
+            pos: r.pos(),
+            // energy: r.u32(),
+            // energy_capacity: r.u32(),
+            // cooldown: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Lab<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Lab {
+            id: r.str(),
+            pos: r.pos(),
+            // energy: r.u32(),
+            // energy_capacity: r.u32(),
+            // mineral_type: r.str(),
+            // mineral_amount: r.u32(),
+            // mineral_capacity: r.u32(),
+            // cooldown: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Terminal<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Terminal {
+            id: r.str(),
+            pos: r.pos(),
+            // store: Store(r.str()),
+            // store_capacity: r.u32(),
+            // cooldown: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Factory<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Factory {
+            id: r.str(),
+            pos: r.pos(),
+            // store: Store(r.str()),
+            // store_capacity: r.u32(),
+            // cooldown: r.u32(),
+            // level: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Extractor<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Extractor {
+            id: r.str(),
+            pos: r.pos(),
+            // cooldown: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Observer<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Observer {
+            id: r.str(),
+            pos: r.pos(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for PowerSpawn<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        PowerSpawn {
+            id: r.str(),
+            pos: r.pos(),
+            // energy: r.u32(),
+            // energy_capacity: r.u32(),
+            // power: r.u32(),
+            // power_capacity: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Nuker<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Nuker {
+            id: r.str(),
+            pos: r.pos(),
+            // energy: r.u32(),
+            // energy_capacity: r.u32(),
+            // ghodium: r.u32(),
+            // ghodium_capacity: r.u32(),
+            // cooldown: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Rampart<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Rampart {
+            id: r.str(),
+            pos: r.pos(),
+            // is_public: r.bool(),
+            // ticks_to_decay: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Container<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Container {
+            id: r.str(),
+            pos: r.pos(),
+            // store: Store(r.str()),
+            // store_capacity: r.u32(),
+            // ticks_to_decay: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Road<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Road {
+            id: r.str(),
+            pos: r.pos(),
+            // ticks_to_decay: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Wall<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Wall {
+            id: r.str(),
+            pos: r.pos(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for TerminalNode<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        TerminalNode {
+            id: r.str(),
+            pos: r.pos(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Portal<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Portal {
+            id: r.str(),
+            pos: r.pos(),
+            // destination_x: r.u32(),
+            // destination_y: r.u32(),
+            // destination_room: r.str(),
+            // destination_shard: r.str(),
+            // ticks_to_decay: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for KeeperLair<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        KeeperLair {
+            id: r.str(),
+            pos: r.pos(),
+            // ticks_to_spawn: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for PowerBank<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        PowerBank {
+            id: r.str(),
+            pos: r.pos(),
+            // power: r.u32(),
+            // ticks_to_decay: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for InvaderCore<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        InvaderCore {
+            id: r.str(),
+            pos: r.pos(),
+            // level: r.u32(),
+            // ticks_to_deploy: r.u32(),
+            // spawning: r.bool(),
+            // spawning_name: r.str(),
+            // spawning_need_time: r.u32(),
+            // spawning_remaining_time: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for HostileStructure<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        HostileStructure {
+            id: r.str(),
+            pos: r.pos(),
+            structure_type: r.str(),
+            // owner: r.str(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Mineral<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Mineral {
+            id: r.str(),
+            pos: r.pos(),
+            // mineral_type: r.str(),
+            // mineral_amount: r.u32(),
+            // density: r.u32(),
+            // ticks_to_regeneration: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Deposit<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Deposit {
+            id: r.str(),
+            pos: r.pos(),
+            // deposit_type: r.str(),
+            // cooldown: r.u32(),
+            // last_cooldown: r.u32(),
+            // ticks_to_decay: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for DroppedResource<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        DroppedResource {
+            id: r.str(),
+            pos: r.pos(),
+            // resource_type: r.str(),
+            // amount: r.u32(),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Tombstone<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Tombstone {
+            id: r.str(),
+            pos: r.pos(),
+            // creep_id: r.str(),
+            // creep_name: r.str(),
+            // creep_owner: r.str(),
+            // death_time: r.u32(),
+            // store: Store(r.str()),
+            // ticks_to_decay: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Ruin<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Ruin {
+            id: r.str(),
+            pos: r.pos(),
+            // structure_id: r.str(),
+            // structure_type: r.str(),
+            // structure_owner: r.str(),
+            // destroy_time: r.u32(),
+            // store: Store(r.str()),
+            // ticks_to_decay: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for ConstructionSite<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        ConstructionSite {
+            id: r.str(),
+            pos: r.pos(),
+            // structure_type: r.str(),
+            // progress: r.u32(),
+            // progress_total: r.u32(),
+            // my: r.bool(),
+            // owner: r.str(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Flag<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Flag {
+            name: r.str(),
+            pos: r.pos(),
+            // color: r.u32(),
+            // secondary_color: r.u32(),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Nuke<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Nuke {
+            id: r.str(),
+            pos: r.pos(),
+            // launch_room_name: r.str(),
+            // time_to_land: r.u32(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for PowerCreep<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        PowerCreep {
+            name: r.str(),
+            pos: r.pos(),
+            // id: r.str(),
+            // class_name: r.str(),
+            // level: r.u32(),
+            // hits: r.u32(),
+            // hits_max: r.u32(),
+            // store: Store(r.str()),
+            // store_capacity: r.u32(),
+            // powers: Powers(r.str()),
+            // saying: r.str(),
+            // shard: r.str(),
+            // ticks_to_live: r.u32(),
+            // delete_time: r.u32(),
+            // spawn_cooldown_time: r.u32(),
+            // my: r.bool(),
+            // owner: r.str(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+
+impl<'a> Decode<'a> for Room<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        Room {
+            name: r.str(),
+            // energy_available: r.u32(),
+            // energy_capacity_available: r.u32(),
+            // my: r.bool(),
         }
     }
 }
@@ -269,6 +767,39 @@ pub fn decode<'a>(buf: &[u32], strings: &[&'a str]) -> World<'a> {
         controllers: r.section(Section::Controllers),
         towers: r.section(Section::Towers),
         hostiles: r.section(Section::Hostiles),
+        extensions: r.section(Section::Extensions),
+        storages: r.section(Section::Storages),
+        links: r.section(Section::Links),
+        labs: r.section(Section::Labs),
+        terminals: r.section(Section::Terminals),
+        factories: r.section(Section::Factories),
+        extractors: r.section(Section::Extractors),
+        observers: r.section(Section::Observers),
+        power_spawns: r.section(Section::PowerSpawns),
+        nukers: r.section(Section::Nukers),
+        ramparts: r.section(Section::Ramparts),
+        containers: r.section(Section::Containers),
+        roads: r.section(Section::Roads),
+        walls: r.section(Section::Walls),
+        terminal_nodes: r.section(Section::TerminalNodes),
+        portals: r.section(Section::Portals),
+        keeper_lairs: r.section(Section::KeeperLairs),
+        power_banks: r.section(Section::PowerBanks),
+        invader_cores: r.section(Section::InvaderCores),
+        hostile_structures: r.section(Section::HostileStructures),
+        other_controllers: r.section(Section::OtherControllers),
+        minerals: r.section(Section::Minerals),
+        deposits: r.section(Section::Deposits),
+        dropped_resources: r.section(Section::DroppedResources),
+        tombstones: r.section(Section::Tombstones),
+        ruins: r.section(Section::Ruins),
+        construction_sites: r.section(Section::ConstructionSites),
+        hostile_construction_sites: r.section(Section::HostileConstructionSites),
+        flags: r.section(Section::Flags),
+        nukes: r.section(Section::Nukes),
+        power_creeps: r.section(Section::PowerCreeps),
+        hostile_power_creeps: r.section(Section::HostilePowerCreeps),
+        rooms: r.section(Section::Rooms),
     };
     r.finish();
     world
@@ -287,7 +818,16 @@ pub fn encode(intents: &[Intent]) -> Encoder {
 pub mod testing {
     use std::collections::HashMap;
 
+    use super::{Decode, Reader};
     use crate::world::Section;
+
+    /// How many values `T::decode` reads: the `len` that JS writes for a record of `T`.
+    pub fn record_len<T: Decode<'static>>() -> usize {
+        let zeros = [0; 256];
+        let mut r = Reader::new(&zeros, &[""]);
+        T::decode(&mut r);
+        r.at
+    }
 
     #[derive(Default)]
     pub struct SnapshotBuilder {
@@ -325,6 +865,21 @@ pub mod testing {
             self
         }
 
+        /// A section of `T` records. Each record is its `head` (the first values),
+        /// then zeros up to `record_len::<T>()`: the test keeps working when a
+        /// field is uncommented in `T` and in its `Decode`.
+        pub fn records<T: Decode<'static>>(&mut self, key: &str, heads: &[&[u32]]) -> &mut Self {
+            let len = record_len::<T>();
+            let k = self.s(key);
+            self.buf.extend([k, len as u32, heads.len() as u32]);
+            for head in heads {
+                assert!(head.len() <= len, "{key}: the head is longer than a record");
+                self.buf.extend_from_slice(head);
+                self.buf.extend(std::iter::repeat_n(0, len - head.len()));
+            }
+            self
+        }
+
         /// Every section of `Section::ALL` from `from` on, empty.
         pub fn empty_sections_from(&mut self, from: Section) -> &mut Self {
             for s in &Section::ALL[from as usize..] {
@@ -341,24 +896,31 @@ pub mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::{testing::SnapshotBuilder, *};
+    use super::{
+        testing::{record_len, SnapshotBuilder},
+        *,
+    };
 
     /// Decodes and drops the world: for tests that only check the error.
     fn decode_built(b: &SnapshotBuilder) {
         decode(&b.buf, &b.strs());
     }
 
+    // The records give only the fields sent by default: `records` adds zeros for the
+    // others, so these tests keep passing when you uncomment more fields.
+
     #[test]
     fn decodes_every_section() {
         let mut b = SnapshotBuilder::new(1234);
         let [bob, room, spawn1, src, ctrl, tw, enemy] =
             ["Bob", "W1N1", "Spawn1", "src1", "ctrl1", "tw1", "enemy1"].map(|s| b.s(s));
-        b.section("creeps", 7, &[&[bob, 10, 10, room, 0, 50, 1]])
-            .section("spawns", 7, &[&[spawn1, 25, 25, room, 300, 550, 0]])
-            .section("sources", 4, &[&[src, 20, 20, room]])
-            .section("controllers", 4, &[&[ctrl, 30, 30, room]])
-            .section("towers", 5, &[&[tw, 24, 24, room, 800]])
-            .section("hostiles", 5, &[&[enemy, 40, 40, room, 900]]);
+        b.records::<Creep>("creeps", &[&[bob, 10, 10, room, 0, 50, 1]])
+            .records::<Spawn>("spawns", &[&[spawn1, 25, 25, room, 300, 550, 0]])
+            .records::<Source>("sources", &[&[src, 20, 20, room]])
+            .records::<Controller>("controllers", &[&[ctrl, 30, 30, room]])
+            .records::<Tower>("towers", &[&[tw, 24, 24, room, 800]])
+            .records::<Hostile>("hostiles", &[&[enemy, 40, 40, room, 900]])
+            .empty_sections_from(Section::Extensions);
         let strs = b.strs();
         let world = decode(&b.buf, &strs);
         assert_eq!(world.time, 1234);
@@ -378,68 +940,67 @@ mod tests {
         assert_eq!(world.controllers[0].id, "ctrl1");
         assert_eq!(world.towers[0].energy, 800);
         assert_eq!(world.hostiles[0].hits, 900);
+        assert!(world.rooms.is_empty());
     }
 
     #[test]
     #[should_panic(expected = "JS sends section \"spawns\" where Rust expects \"creeps\"")]
     fn rejects_sections_in_another_order() {
         let mut b = SnapshotBuilder::new(1);
-        b.section("spawns", 7, &[])
-            .empty_sections_from(Section::Spawns);
+        b.empty_sections_from(Section::Spawns);
         decode_built(&b);
     }
 
     #[test]
-    #[should_panic(
-        expected = "section \"creeps\", record 0): JS writes 8 values per record but Rust reads 7"
-    )]
+    #[should_panic(expected = "values per record but Rust reads")]
     fn rejects_records_longer_than_decode() {
         let mut b = SnapshotBuilder::new(1);
-        let (bob, room) = (b.s("Bob"), b.s("W1N1"));
-        b.section("creeps", 8, &[&[bob, 1, 1, room, 0, 0, 0, 99]])
+        let record = vec![0; record_len::<Creep>() + 1];
+        b.section("creeps", record.len() as u32, &[&record])
             .empty_sections_from(Section::Spawns);
         decode_built(&b);
     }
 
     #[test]
-    #[should_panic(expected = "Rust reads more than the 6 values that JS writes per record")]
+    #[should_panic(expected = "(section \"creeps\", record 0): Rust reads more than the")]
     fn rejects_records_shorter_than_decode() {
         let mut b = SnapshotBuilder::new(1);
-        let (bob, room) = (b.s("Bob"), b.s("W1N1"));
-        b.section("creeps", 6, &[&[bob, 1, 1, room, 0, 0]])
+        let record = vec![0; record_len::<Creep>() - 1];
+        b.section("creeps", record.len() as u32, &[&record])
             .empty_sections_from(Section::Spawns);
         decode_built(&b);
     }
 
     #[test]
-    #[should_panic(expected = "Rust reads more than the 4 values that JS writes per record")]
+    #[should_panic(expected = "Rust reads more than the 0 values that JS writes per record")]
     fn rejects_short_last_record_of_last_section() {
         // The record ends where the whole snapshot ends: the message must not change.
         let mut b = SnapshotBuilder::new(1);
-        let (enemy, room) = (b.s("enemy1"), b.s("W1N1"));
-        for s in &Section::ALL[..5] {
+        let (last, others) = Section::ALL.split_last().unwrap();
+        for s in others {
             b.section(s.key(), 0, &[]);
         }
-        b.section("hostiles", 4, &[&[enemy, 40, 40, room]]);
+        b.section(last.key(), 0, &[&[]]); // one record with no values
         decode_built(&b);
     }
 
     #[test]
-    #[should_panic(expected = "JS sent 5 sections, but Rust expects section \"hostiles\" next")]
+    #[should_panic(expected = "sections, but Rust expects section")]
     fn rejects_missing_section() {
         let mut b = SnapshotBuilder::new(1);
-        for s in &Section::ALL[..5] {
+        let (_, others) = Section::ALL.split_last().unwrap();
+        for s in others {
             b.section(s.key(), 0, &[]);
         }
         decode_built(&b);
     }
 
     #[test]
-    #[should_panic(expected = "JS sends section \"labs\" that Rust does not decode")]
+    #[should_panic(expected = "JS sends section \"plants\" that Rust does not decode")]
     fn rejects_extra_section() {
         let mut b = SnapshotBuilder::new(1);
         b.empty_sections_from(Section::Creeps)
-            .section("labs", 8, &[]);
+            .section("plants", 0, &[]);
         decode_built(&b);
     }
 
@@ -447,8 +1008,7 @@ mod tests {
     #[should_panic(expected = "string index 77 is outside the string table")]
     fn rejects_bad_string_index() {
         let mut b = SnapshotBuilder::new(1);
-        let room = b.s("W1N1");
-        b.section("creeps", 7, &[&[77, 1, 1, room, 0, 0, 0]])
+        b.records::<Creep>("creeps", &[&[77]])
             .empty_sections_from(Section::Spawns);
         decode_built(&b);
     }
@@ -458,7 +1018,7 @@ mod tests {
     fn rejects_bad_bool() {
         let mut b = SnapshotBuilder::new(1);
         let (bob, room) = (b.s("Bob"), b.s("W1N1"));
-        b.section("creeps", 7, &[&[bob, 1, 1, room, 0, 0, 2]])
+        b.records::<Creep>("creeps", &[&[bob, 1, 1, room, 0, 0, 2]])
             .empty_sections_from(Section::Spawns);
         decode_built(&b);
     }

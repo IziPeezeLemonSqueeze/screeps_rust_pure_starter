@@ -104,8 +104,8 @@ Ogni `pos` ha `x`, `y` e `room` (il nome della stanza).
 Lo snapshot è una fotografia: si può solo leggere, e vale solo per questo tick. Al tick dopo
 JS ne fa una nuova.
 
-Contiene solo i dati che JS ci mette. Se ti serve altro (cantieri, container, risorse a
-terra...) devi aggiungerlo: lo spiega l'esempio 05.
+Contiene solo i dati che JS ci mette. Tutto il resto del gioco (cantieri, container, risorse a
+terra...) è già pronto, ma spento: accendi quello che ti serve, e l'esempio 05 spiega come.
 
 ### Le posizioni nelle liste e `Section`
 
@@ -220,7 +220,7 @@ for (i, c) in ctx.world.creeps.iter().enumerate() {
 | `src/systems/*.rs` | i tuoi system | sempre |
 | `src/systems/mod.rs` | la lista `ALL` dei system | quando aggiungi o togli un system |
 | `src/state.rs` | la memoria del bot | quando il bot deve ricordare qualcosa |
-| `js_src/protocol.js`, `src/world.rs`, `src/protocol.rs` | dati nuovi nello snapshot | solo se ti servono dati che non ci sono (esempio 05) |
+| `js_src/protocol.js`, `src/world.rs`, `src/protocol.rs` | i dati nello snapshot | solo per accendere dati spenti (esempio 05) |
 
 Tutti gli altri file sono gli strumenti dello starter: non serve modificarli.
 

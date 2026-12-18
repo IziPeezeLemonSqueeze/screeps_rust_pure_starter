@@ -105,8 +105,9 @@ Every `pos` has `x`, `y` and `room` (the room name).
 The snapshot is a photo: you can only read it, and it is only valid for this tick. On the next
 tick JS takes a new one.
 
-It only holds the data that JS puts in it. If you need something else (construction sites,
-containers, resources on the ground...) you have to add it: example 05 shows how.
+It only holds the data that JS puts in it. Everything else of the game (construction sites,
+containers, resources on the ground...) is already prepared, but off: you turn on what you need,
+and example 05 shows how.
 
 ### Positions in the lists and `Section`
 
@@ -220,7 +221,7 @@ for (i, c) in ctx.world.creeps.iter().enumerate() {
 | `src/systems/*.rs` | your systems | always |
 | `src/systems/mod.rs` | the `ALL` list of systems | when you add or remove a system |
 | `src/state.rs` | the bot's memory | when the bot must remember something |
-| `js_src/protocol.js`, `src/world.rs`, `src/protocol.rs` | new data in the snapshot | only if you need data that is not there (example 05) |
+| `js_src/protocol.js`, `src/world.rs`, `src/protocol.rs` | the data in the snapshot | only to turn on data that is off (example 05) |
 
 All the other files are the starter's tools: you don't need to change them.
 

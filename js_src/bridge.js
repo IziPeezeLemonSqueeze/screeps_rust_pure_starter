@@ -52,9 +52,16 @@ const clip = (text, max = 300) => (text.length > max ? `${text.slice(0, max)}...
 
 // Collects every section into one Uint32Array plus one string table.
 // Layout: [Game.time, CPU × 4] then, per section, [key, len, count, record × count].
+// len (values per record) is counted on the first record: every record must write as many.
+// A section with `enabled: false` is sent with no records, and its collect() does not run.
 // `objects[i]` holds the objects of section i: intents refer to them by (section, index).
 export function buildSnapshot() {
-    const objects = SECTIONS.map((sec) => {
+    const objects = SECTIONS.map((sec, si) => {
+        if (typeof sec.enabled !== "boolean") {
+            throw new SnapshotError(
+                `SECTIONS[${si}] (key ${show(sec.key)}): enabled must be true or false, got ${show(sec.enabled)}`);
+        }
+        if (!sec.enabled) return [];
         let list;
         try {
             list = sec.collect();
@@ -66,11 +73,9 @@ export function buildSnapshot() {
         }
         return list;
     });
-    let size = 1 + 4; // Game.time + CPU
-    SECTIONS.forEach((sec, si) => { size += 3 + objects[si].length * sec.len; });
 
-    const buf = new Uint32Array(size);
-    let i = 0;
+    // Values are pushed here, then copied into a Uint32Array at the end.
+    const buf = [];
 
     // What is being written, for error messages.
     let header = "Game.time";
@@ -80,7 +85,7 @@ export function buildSnapshot() {
     let start = 0;
     const fail = (problem) => {
         const place = section
-            ? `section "${section.key}", record ${record} ${show(obj)}, value ${i - start}`
+            ? `section "${section.key}", record ${record} ${show(obj)}, value ${buf.length - start}`
             : header;
         throw new SnapshotError(`${place}: ${problem}`);
     };
@@ -99,8 +104,11 @@ export function buildSnapshot() {
         return at;
     };
     const w = (n) => {
-        if (n !== n >>> 0) fail(`w() expects an integer from 0 to 4294967295, got ${show(n)} (write booleans as 1 or 0)`);
-        buf[i++] = n;
+        if (n !== n >>> 0) {
+            fail(`w() expects an integer from 0 to 4294967295, got ${show(n)} ` +
+                `(write booleans as 1 or 0, other numbers through num())`);
+        }
+        buf.push(n);
     };
 
     w(Game.time);
@@ -114,30 +122,34 @@ export function buildSnapshot() {
     SECTIONS.forEach((sec, si) => {
         const list = objects[si];
         section = null;
-        header = `header of SECTIONS[${si}] (key ${show(sec.key)}, len ${show(sec.len)})`;
+        header = `header of SECTIONS[${si}] (key ${show(sec.key)})`;
         w(s(sec.key));
-        w(sec.len);
+        const lenAt = buf.length;
+        w(0); // len, set after the first record
         w(list.length);
         section = sec;
         list.forEach((o, r) => {
             record = r;
             obj = o;
-            start = i;
+            start = buf.length;
             try {
                 sec.write(o, w, s);
             } catch (e) {
                 if (e instanceof SnapshotError) throw e;
                 fail(`write() threw ${e && e.stack ? e.stack : e}`);
             }
-            if (i - start !== sec.len) {
+            const wrote = buf.length - start;
+            if (r === 0) {
+                buf[lenAt] = wrote;
+            } else if (wrote !== buf[lenAt]) {
                 throw new SnapshotError(
-                    `section "${sec.key}", record ${r} ${show(o)}: write() wrote ${i - start} values but len is ${sec.len}. ` +
-                    `len must count the w() calls of one record`);
+                    `section "${sec.key}", record ${r} ${show(o)}: write() wrote ${wrote} values, ` +
+                    `but ${buf[lenAt]} for record 0. Every record must write the same values: no w() inside an if`);
             }
         });
     });
 
-    return { buf, strings, objects };
+    return { buf: Uint32Array.from(buf), strings, objects };
 }
 
 // Reads f64 values sent by Rust as two u32 words, low word first.
@@ -178,10 +190,11 @@ export function applyIntents(out, strings, snap) {
                 }
                 const list = snap.objects[si];
                 if (at < list.length) return { obj: list[at], desc: `${sec.key}[${at}] ${show(list[at])}` };
+                const off = sec.enabled ? "" : `: the section is off (enabled: false in js_src/protocol.js)`;
                 return {
                     obj: undefined,
                     desc: `${sec.key}[${at}]`,
-                    bug: `${sec.key}[${at}] is past the end of the snapshot (${list.length} ${sec.key})`,
+                    bug: `${sec.key}[${at}] is past the end of the snapshot (${list.length} ${sec.key})${off}`,
                 };
             }
             case TAG.ID: {

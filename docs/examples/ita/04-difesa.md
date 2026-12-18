@@ -388,5 +388,5 @@ costruiscono proprio dei nemici finti e controllano gli ordini delle torri e dei
 - Usa sempre lo stesso modo per indicare lo stesso tipo di oggetto (`Section::Creeps.at(i)`),
   altrimenti `is_busy` non riconosce il creep.
 
-Nel prossimo esempio impari a far arrivare a Rust dati nuovi dal gioco:
-[05 · Nuova sezione](05-nuova-sezione.md).
+Nel prossimo esempio impari a far arrivare a Rust più dati dal gioco:
+[05 · Più dati](05-nuova-sezione.md).

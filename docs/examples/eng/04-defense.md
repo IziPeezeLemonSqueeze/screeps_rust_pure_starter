@@ -386,5 +386,5 @@ You do not need to wait for a real enemy to know whether the defense works: the 
 - Always use the same way to point at the same kind of object (`Section::Creeps.at(i)`),
   otherwise `is_busy` does not recognize the creep.
 
-In the next example you learn to bring new data from the game to Rust:
-[05 · New section](05-new-section.md).
+In the next example you learn to bring more data from the game to Rust:
+[05 · More data](05-new-section.md).

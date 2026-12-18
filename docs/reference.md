@@ -72,7 +72,7 @@ screeps_rust_pure_starter/
 │   └── examples/           # example bots, step by step: eng/ (English), ita/ (Italian)
 ├── js_src/
 │   ├── main.js             # WASM loader, tick, error handling
-│   ├── protocol.js         # SECTIONS: what JS reads from the game; argument TAGs
+│   ├── protocol.js         # SECTIONS: what JS reads from the game (on/off); argument TAGs
 │   ├── bridge.js           # generic: buildSnapshot(), applyIntents(), LOG_FAILED_INTENTS
 │   └── persistence.js      # BotState <-> memory segment
 ├── js_tools/
@@ -80,6 +80,7 @@ screeps_rust_pure_starter/
 └── src/
     ├── lib.rs              # #[wasm_bindgen] entry points, panic hook
     ├── world.rs            # this tick's data: World, Cpu, Creep, Spawn, Pos, Section, closest()
+    ├── world/lists.rs      # Store, Body, Effects, Powers, Directions: fields that are lists
     ├── protocol.rs         # snapshot decoding and its checks
     ├── intent.rs           # Intent, ObjRef, Arg, Opts, encoding
     ├── engine.rs           # System trait, Ctx, Intents
@@ -96,7 +97,7 @@ screeps_rust_pure_starter/
 | Layer | Files | Do you edit it? |
 |---|---|---|
 | Your bot | `src/systems/*`, `src/state.rs` | **yes, this is where you write the bot** |
-| Data read from the game | `js_src/protocol.js`, `src/world.rs`, `src/protocol.rs` | when you need new data |
+| Data read from the game | `js_src/protocol.js`, `src/world.rs`, `src/protocol.rs` | to turn on data that is off |
 | Tools | `src/api/*`, `intent.rs`, `engine.rs`, `log.rs` | usually not |
 | Bridge | `js_src/main.js`, `bridge.js`, `persistence.js`, `src/lib.rs` | no |
 
@@ -156,7 +157,21 @@ Systems run in the order of `ALL`, every tick. `ctx` has three parts: `ctx.world
   `RoomPosition`. Between different rooms `range_to` returns `u32::MAX` (the game gives `Infinity`).
 - `world::closest(pos, &list)` finds the closest element in the same room.
 
-Need more data? See [example 05](examples/eng/05-new-section.md).
+These are the sections that are on at the start, with their fields that are on. `World` has a
+list for every structure and object of the game (39 in all: extensions, containers, labs,
+dropped resources, tombstones, flags, rooms...), and every type has all the fields of the game,
+but most of them are off, to save CPU:
+
+- a section that is off (`enabled: false` in `js_src/protocol.js`) is always empty, and JS does
+  not even collect its objects;
+- a field that is off is a comment in three places: its `w(...)` in `js_src/protocol.js`, the
+  field in `src/world.rs` and its line in the `Decode` of `src/protocol.rs`. Uncomment all three.
+
+Fields that are lists travel as one string and are read with the types of `src/world/lists.rs`:
+`Store` (`get(ResourceType)`, `used()`, `iter()`), `Body` (`count(Part)`, `active(Part)`,
+`parts()`), `Effects`, `Powers` and `Directions`. A number the game does not give is 0, a string
+is `""`. [Example 05](examples/eng/05-new-section.md) shows how to turn things on, step by step,
+and lists all the sections.
 
 ### Acting: `crate::api`
 
@@ -324,8 +339,11 @@ The header is `Game.time` and four `Game.cpu` values, read as `World::time` and 
 JS writes `Infinity` or a missing value as `4294967295`.
 
 In each section, `key` is the name of the section (a string) and `len` the number of values per
-record. A string is its index in the table. Strings are *interned*: the same string always has
-the same index.
+record. JS counts `len` on the first record and checks that every other record writes as many.
+A section that is off is sent with `n` = 0 and `len` = 0. A string is its index in the table.
+Strings are *interned*: the same string always has the same index.
+
+The sections that are on at the start, with their default fields:
 
 | # | Section | Fields (`*` = string) |
 |---|---|---|
@@ -336,16 +354,23 @@ the same index.
 | 4 | towers | `id*, x, y, room*, energy` |
 | 5 | hostiles | `id*, x, y, room*, hits` |
 
-Sections are defined in three places, which must stay in step:
+The other 33 sections follow, up to `rooms`, in the order of `Section::ALL`. Sections are
+defined in three places, which must stay in step:
 
 - `SECTIONS` in `js_src/protocol.js`;
 - `Section` and `World` in `src/world.rs`;
 - `Decode` and `decode()` in `src/protocol.rs`.
 
+All the sections of the game are already in all three, in the same order, and so are their
+fields (as comments when they are off). A list field (a store, a body...) is one string such as
+`"energy:300,H:500"`, written by `storeText`, `bodyText`, `effectsText`, `powersText` or
+`directionsText` in `js_src/protocol.js`.
+
 There is no version number: every tick Rust checks the section keys and order, the number of
 values per record, string indexes and booleans. If something does not add up, the panic
-explains what differs and where to fix it. [Example 05](examples/eng/05-new-section.md) walks
-through adding a section and lists the messages.
+explains what differs and where to fix it. The number of values can only be checked when a
+section has at least one record. [Example 05](examples/eng/05-new-section.md) walks through
+turning on a section and its fields, and lists the messages.
 
 Spawning creeps **are** in the snapshot, with `spawning = true`: so Rust counts them and does
 not lose their memory.
@@ -436,5 +461,5 @@ every 100 ticks `main.js` removes the entries of dead creeps.
   Rust cannot read the clock while it runs (WASM has no clock without calling JS), so it cannot
   time its own systems. To measure Rust, compare `Game.cpu.getUsed()` in `js_src/main.js` before
   and after `bot.tick()`.
-- **Snapshot cost.** Every section costs JS CPU every tick, more with more objects. Put in the
-  snapshot only what Rust uses.
+- **Snapshot cost.** Every section that is on, and every field, costs JS CPU every tick, more
+  with more objects. Turn on only what Rust uses: a section that is off costs nothing.

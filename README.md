@@ -43,6 +43,9 @@ own computer.
 
 ## What you get
 
+- **The whole game in the snapshot, off until you need it.** Every structure and object of the
+  game (39 sections) and every field are already written in JS and in Rust. A section is turned on
+  with `enabled: true`, a field by uncommenting it: you pay CPU only for what you use.
 - **A checked snapshot.** Every tick Rust checks that JS and Rust agree on sections, order and
   record size. If they do not, the message says what differs and which file to fix.
 - **The whole action API in Rust.** One function for every action of the
@@ -75,10 +78,10 @@ own computer.
 
 **Cons**
 
-- Rust sees only what is in the snapshot. New data means a new section, in JS and in Rust
+- Rust sees only what is in the snapshot. Data that is off must be turned on, in JS and in Rust
   ([example 05](docs/examples/eng/05-new-section.md) shows how).
 - No read-only game calls from Rust: no `find`, `lookAt`, `PathFinder`, `Game.map`. You
-  compute from the snapshot, or add a section.
+  compute from the snapshot, or turn on a section.
 - The result of an action (`ERR_NOT_IN_RANGE`...) does not come back to Rust: you check the
   conditions before giving the order.
 - Pathfinding is the game's `moveTo`, which runs in JS.
@@ -177,7 +180,7 @@ knowledge. Start from 00.
 | 02 | [State and roles](docs/examples/eng/02-state-and-roles.md) | [Stato e ruoli](docs/examples/ita/02-stato-e-ruoli.md) | `BotState`, roles, spawning with bodies and names |
 | 03 | [State machine](docs/examples/eng/03-state-machine.md) | [Macchina a stati](docs/examples/ita/03-macchina-a-stati.md) | tasks kept in the state, ids instead of indexes |
 | 04 | [Defense](docs/examples/eng/04-defense.md) | [Difesa](docs/examples/ita/04-difesa.md) | towers, defenders, order and priority of systems |
-| 05 | [New section](docs/examples/eng/05-new-section.md) | [Nuova sezione](docs/examples/ita/05-nuova-sezione.md) | reading new data from the game |
+| 05 | [More data](docs/examples/eng/05-new-section.md) | [Più dati](docs/examples/ita/05-nuova-sezione.md) | turning on sections and fields of the snapshot, lists such as stores and bodies |
 
 ---
 
@@ -188,12 +191,13 @@ src/systems/     your bot: one System per file, listed in ALL
 src/state.rs     BotState: what your bot remembers
 src/api/         one function per action of the official API
 src/world.rs     the data of this tick (World, Section, Pos, closest)
+src/world/       lists.rs: Store, Body and the other list fields
 js_src/          the bridge: snapshot, intents, loader, persistence
 docs/            reference and examples
 ```
 
 You write the bot in `src/systems/` and `src/state.rs`. You touch `js_src/protocol.js`,
-`src/world.rs` and `src/protocol.rs` only when you need new data from the game.
+`src/world.rs` and `src/protocol.rs` only to turn on more data from the game.
 
 ## Documentation
 

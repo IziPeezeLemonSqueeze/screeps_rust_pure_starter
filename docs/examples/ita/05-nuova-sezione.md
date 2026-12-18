@@ -1,19 +1,21 @@
-# 05 · Dati nuovi: aggiungere una sezione allo snapshot
+# 05 · Più dati: accendere sezioni e campi
 
 ## Cosa ottieni
 
 Rust vede del gioco solo quello che JS mette nello snapshot (vedi [00 · Concetti](00-concetti.md)).
-Lo starter contiene creep, spawn, source, controller, torri e nemici. Tutto il resto
-(cantieri, container, risorse a terra, laboratori...) Rust non lo vede finché non lo aggiungi tu.
+Lo starter contiene già **tutto quello che il gioco offre**: tutte le strutture, i cantieri, le
+risorse a terra, le tombe, le bandiere... e tutti i loro campi. Quasi tutto è **spento**, perché
+ogni dato costa un po' di CPU a ogni tick: accendi solo quello che ti serve.
 
-In questo esempio aggiungi i **cantieri** (construction site: il posto dove sta nascendo una
-struttura). Alla fine:
+In questo esempio accendi i **cantieri** (construction site: il posto dove sta nascendo una
+struttura), con il lavoro fatto e il lavoro totale. Alla fine:
 
 - in Rust avrai la lista `world.construction_sites`, con id, posizione, lavoro fatto e lavoro
   totale di ogni cantiere;
 - potrai dare ordini che riguardano un cantiere, per esempio "costruisci qui" (`creep::build`).
 
-Lo stesso procedimento vale per qualunque altro dato: cambiano solo i nomi e i campi.
+Lo stesso procedimento vale per qualunque altro dato: cambiano solo i nomi. In fondo trovi
+[l'elenco di tutte le sezioni](#tutte-le-sezioni).
 
 ## Prima di iniziare
 
@@ -43,175 +45,240 @@ una **tabella dei testi** a parte, e nel record scrive solo la loro posizione ne
 Qui sopra, `7` vuol dire "il testo numero 7 della tabella" e `2` "il testo numero 2".
 
 Prima dei record, ogni sezione ha un'intestazione di tre valori: il nome della sezione, quanti
-valori ha ogni record e quanti record ci sono. Con due cantieri la sezione intera è:
+valori ha ogni record (li conta JS da solo) e quanti record ci sono. Con due cantieri la sezione
+intera è:
 
 ```text
 "construction_sites"   6   2   [6 numeri del primo cantiere]   [6 numeri del secondo]
 ```
 
 Rust legge questi numeri **nello stesso ordine** in cui JS li ha scritti. Per questo JS e Rust
-devono essere d'accordo su tre cose:
+devono essere d'accordo su due cose:
 
-1. quali sezioni ci sono e in che ordine;
-2. quanti valori ha ogni record;
-3. cosa vuol dire ogni valore (il primo è l'id, poi la posizione, eccetera).
+1. quali sezioni ci sono e in che ordine. Questo è già fatto: ogni sezione del gioco c'è in JS e
+   in Rust, nello stesso ordine. Tu la accendi o la spegni e basta;
+2. quali campi ha ogni record, e in che ordine. È quello che cambi quando accendi un campo: lo fai
+   nello stesso modo in JS e in Rust.
 
-Sulle prime due, se non sono d'accordo, Rust se ne accorge a ogni tick e ti dice cosa
-correggere (vedi [Se non funziona](#se-non-funziona)). Sulla terza no: se in JS scrivi prima il
-lavoro totale e poi quello fatto, e in Rust li leggi al contrario, i numeri finiscono nel campo
-sbagliato e nessuno se ne accorge. Quindi controlla sempre l'ordine a occhio.
+Se il **numero** di campi è diverso, Rust se ne accorge a ogni tick e ti dice cosa correggere
+(vedi [Se non funziona](#se-non-funziona)). Se invece il numero torna ma l'**ordine** è diverso
+(in JS prima il lavoro totale, in Rust prima quello fatto), i numeri finiscono nel campo
+sbagliato e nessuno se ne accorge. Per questo i campi sono già nell'ordine giusto in tutti i
+file: devi solo togliere il commento, senza spostarli.
+
+## I due interruttori
+
+**1. La sezione, accesa o spenta.** Ogni sezione in `js_src/protocol.js` ha `enabled: true` o
+`enabled: false`. Quando è `false`, JS non cerca nemmeno gli oggetti (nessuna CPU) e in Rust la
+lista è sempre vuota.
+
+**2. Il campo, acceso o spento.** Ogni campo è scritto in tre posti, e quando è spento è un
+commento (comincia con `//`). Per accenderlo togli `// ` all'inizio della riga, in tutti e tre i
+posti:
+
+| File | Cosa fa | Il campo spento | Il campo acceso |
+|---|---|---|---|
+| `js_src/protocol.js` | JS scrive il valore | `// w(num(cs.progress)); // progress` | `w(num(cs.progress)); // progress` |
+| `src/world.rs` | il campo del tipo in Rust | `// pub progress: u32,` | `pub progress: u32,` |
+| `src/protocol.rs` | Rust legge il valore (`Decode`) | `// progress: r.u32(),` | `progress: r.u32(),` |
+
+Il commento che resta in fondo alla riga JS (`// progress`) è il nome del campo in Rust: usalo
+per trovare lo stesso campo negli altri due file.
+
+In `src/world.rs` ogni campo ha anche, sulla riga sopra, la sua descrizione: `// /// Work done.`
+Toglile il commento insieme al campo: diventa la documentazione del campo, che il tuo editor
+mostra quando ci passi sopra con il mouse.
+
+I campi accesi fin dall'inizio (per esempio `id` e `pos`) non sono commenti.
 
 ## Il piano
 
-Si toccano tre file, in otto punti:
-
-| Passo | File | Cosa aggiungi |
+| Passo | File | Cosa fai |
 |---|---|---|
-| 1 | `js_src/protocol.js` | la sezione in `SECTIONS`: quali oggetti prendere e quali valori scrivere |
-| 2 | `src/world.rs` | il tipo `ConstructionSite`: come è fatto un cantiere in Rust |
-| 3 | `src/world.rs` | il campo `construction_sites` in `World` |
-| 4 | `src/world.rs` | la voce `ConstructionSites` in `Section` (in tre posti) |
-| 5 | `src/world.rs` | `ConstructionSite` nella lista di `impl_has_pos!`, per poter usare `closest` |
-| 6 | `src/protocol.rs` | come si legge un cantiere dai numeri (`Decode`) |
-| 7 | `src/protocol.rs` | la riga che legge la sezione in `decode()` |
-| 8 | `src/protocol.rs` | la sezione nel test `decodes_every_section` |
+| 1 | `js_src/protocol.js` | accendi la sezione `construction_sites` |
+| 2 | `js_src/protocol.js` | accendi i campi `progress` e `progress_total` |
+| 3 | `src/world.rs` | gli stessi due campi nel tipo `ConstructionSite` |
+| 4 | `src/protocol.rs` | gli stessi due campi nel `Decode` di `ConstructionSite` |
+| 5 | | compila e prova |
 
-Non c'è un file completo da copiare, perché modifichi file dello starter che contengono anche
-altro. Per ogni passo trovi il pezzo com'è **prima** e come deve diventare **dopo**: cerca il
-"prima" nel file e sostituiscilo con il "dopo".
+Per ogni passo trovi il pezzo com'è **prima** e come deve diventare **dopo**: cerca il "prima"
+nel file e sostituiscilo con il "dopo".
 
 ---
 
-## Passo 1: JS, cosa raccogliere e cosa scrivere
+## Passo 1: accendere la sezione
 
-Apri `js_src/protocol.js`. La lista `SECTIONS` contiene una voce per ogni sezione. La nuova va
-in fondo, dopo `hostiles`.
+Apri `js_src/protocol.js`. La lista `SECTIONS`, verso la fine del file, contiene una voce per
+ogni sezione, nello stesso ordine di Rust. Cerca quella con `key: "construction_sites"`.
 
-**Prima** (la fine di `SECTIONS`):
+**Prima:**
 
 ```js
-    {
-        key: "hostiles",
-        len: 5,
-        collect: () => inRooms((r) => r.find(FIND_HOSTILE_CREEPS)),
-        write: (h, w, s) => {
-            w(s(h.id));
-            pos(h.pos, w, s);
-            w(h.hits);
-        },
-    },
-];
+        key: "construction_sites",
+        enabled: false,
+        collect: () => Object.values(Game.constructionSites),
+        write: writeConstructionSite,
 ```
 
 **Dopo:**
 
 ```js
-    {
-        key: "hostiles",
-        len: 5,
-        collect: () => inRooms((r) => r.find(FIND_HOSTILE_CREEPS)),
-        write: (h, w, s) => {
-            w(s(h.id));
-            pos(h.pos, w, s);
-            w(h.hits);
-        },
-    },
-    {
         key: "construction_sites",
-        len: 6,
+        enabled: true,
         collect: () => Object.values(Game.constructionSites),
-        write: (cs, w, s) => {
-            w(s(cs.id));
-            pos(cs.pos, w, s);
-            w(cs.progress);
-            w(cs.progressTotal);
-        },
-    },
-];
+        write: writeConstructionSite,
 ```
 
-Riga per riga:
+Ogni voce è un **oggetto** JavaScript, un gruppo di coppie `nome: valore`:
 
-- `{ ... },` è un **oggetto** JavaScript: un gruppo di coppie `nome: valore`. Ogni sezione è
-  un oggetto con quattro valori: `key`, `len`, `collect` e `write`. La virgola dopo `}` separa
-  questa voce dalla successiva; `];` chiude la lista.
-- `key: "construction_sites"` è il nome della sezione. In Rust dovrai scrivere lo stesso nome,
-  lettera per lettera (passo 4).
-- `len: 6` è il numero di valori di ogni record. Va contato a mano, vedi sotto.
+- `key: "construction_sites"` è il nome della sezione. In Rust è la lista
+  `world.construction_sites` e `Section::ConstructionSites`.
+- `enabled: true` accende la sezione. Con `false` la lista in Rust resta vuota.
 - `collect: () => Object.values(Game.constructionSites)`: `() => ...` è una **funzione** senza
-  parametri che restituisce quello che c'è dopo la freccia. JS la chiama una volta per tick
-  per avere la lista degli oggetti.
+  parametri che restituisce quello che c'è dopo la freccia. JS la chiama una volta per tick per
+  avere la lista degli oggetti.
   - `Game.constructionSites` contiene i tuoi cantieri, in tutte le stanze, in questa forma:
     `{ "id1": cantiere1, "id2": cantiere2 }`.
   - `Object.values(...)` ne prende solo i valori, in una lista: `[cantiere1, cantiere2]`.
   - L'ordine di questa lista è quello che in Rust diventa la posizione: `cantiere1` sarà
     `world.construction_sites[0]`.
-- `write: (cs, w, s) => { ... }` è la funzione che scrive **un** record. JS la chiama una volta
-  per ogni oggetto della lista. Ha tre parametri:
-  - `cs` è il cantiere da scrivere. Il nome lo scegli tu: `cs` sta per *construction site*;
-  - `w` scrive un valore nel record;
-  - `s` mette un testo nella tabella dei testi e restituisce la sua posizione.
-- `w(s(cs.id))`: mette l'id nella tabella e scrive la sua posizione. **1 valore.**
-- `pos(cs.pos, w, s)`: `pos` è una funzione che trovi all'inizio del file. Scrive x, y e il
-  nome della stanza. **3 valori.**
-- `w(cs.progress)`: il lavoro già fatto sul cantiere. **1 valore.**
-- `w(cs.progressTotal)`: il lavoro che serve in tutto per finirlo. **1 valore.**
+- `write: writeConstructionSite` è la funzione che scrive **un** record. JS la chiama una volta
+  per ogni oggetto della lista. Quasi tutte le sezioni ce l'hanno lì, come
+  `write: (c, w, s) => { ... }`; questa invece usa una funzione scritta più in alto nel file,
+  perché i cantieri degli altri giocatori (`hostile_construction_sites`) hanno gli stessi campi.
 
-Totale: 1 + 3 + 1 + 1 = **6**, ed è il numero da scrivere in `len`.
-
-I nomi `id`, `pos`, `progress` e `progressTotal` sono quelli della documentazione ufficiale di
-`ConstructionSite`. Se ti serve un altro campo, cercalo lì e aggiungi un `w(...)` (e aumenta `len`).
-
-### Cosa può scrivere `w`
-
-`w` accetta solo numeri interi da 0 a 4294967295. Tutto il resto va trasformato prima:
-
-| Il dato è... | In JS scrivi | Valori | In Rust il campo è | e si legge con |
-|---|---|---|---|---|
-| un testo (id, nome) | `w(s(testo))` | 1 | `&'a str` | `r.str()` |
-| un numero intero da 0 in su | `w(numero)` | 1 | `u32` | `r.u32()` |
-| vero/falso | `w(condizione ? 1 : 0)` | 1 | `bool` | `r.bool()` |
-| una posizione | `pos(oggetto.pos, w, s)` | 3 | `Pos<'a>` | `r.pos()` |
-
-`condizione ? 1 : 0` vuol dire "1 se la condizione è vera, altrimenti 0". Numeri negativi, con
-la virgola, `undefined` o testi passati a `w` senza `s` fanno fallire lo snapshot, con un
-messaggio che dice quale sezione, quale record e quale valore.
+Già solo con questo passo hai `world.construction_sites` con l'`id` e la `pos` di ogni cantiere,
+i campi accesi fin dall'inizio. Se ti serve solo la posizione, puoi saltare al
+[passo 5](#passo-5-compila-e-prova).
 
 ---
 
-## Passo 2: il tipo del record
+## Passo 2: i campi in JS
 
-Ora Rust deve sapere com'è fatto un cantiere. Apri `src/world.rs` e cerca queste righe:
+Sempre in `js_src/protocol.js`, più in alto, cerca `function writeConstructionSite`.
 
-```text
-/// The snapshot: one vector per section. Indexes into these vectors are what
-/// `Section::at` turns into intent targets.
-#[derive(Debug, Default)]
-pub struct World<'a> {
+**Prima:**
+
+```js
+function writeConstructionSite(cs, w, s) {
+    w(s(cs.id));
+    pos(cs.pos, w, s);
+    // w(s(cs.structureType)); // structure_type
+    // w(num(cs.progress)); // progress
+    // w(num(cs.progressTotal)); // progress_total
+    // w(cs.my ? 1 : 0); // my
+    // w(s(cs.owner ? cs.owner.username : "")); // owner
+    // w(s(effectsText(cs.effects))); // effects
+}
 ```
 
-Subito **sopra** la prima di queste righe, aggiungi:
+**Dopo:**
 
-```rust
-/// One of your construction sites (`Game.constructionSites`).
-#[derive(Debug, Clone)]
-pub struct ConstructionSite<'a> {
-    pub id: &'a str,
-    pub pos: Pos<'a>,
-    pub progress: u32,
-    pub progress_total: u32,
+```js
+function writeConstructionSite(cs, w, s) {
+    w(s(cs.id));
+    pos(cs.pos, w, s);
+    // w(s(cs.structureType)); // structure_type
+    w(num(cs.progress)); // progress
+    w(num(cs.progressTotal)); // progress_total
+    // w(cs.my ? 1 : 0); // my
+    // w(s(cs.owner ? cs.owner.username : "")); // owner
+    // w(s(effectsText(cs.effects))); // effects
 }
 ```
 
 Riga per riga:
 
-- `/// ...` è un commento di documentazione: descrive la cosa che viene subito dopo.
-- `#[derive(Debug, Clone)]` chiede a Rust di scrivere da solo due capacità: `Debug` permette di
-  stampare un cantiere con `{:?}` (come nell'esempio 03), `Clone` di copiarlo con `.clone()`.
-  Tutti gli altri tipi di `world.rs` hanno la stessa riga.
+- `function writeConstructionSite(cs, w, s)` ha tre parametri:
+  - `cs` è il cantiere da scrivere (`cs` sta per *construction site*);
+  - `w` scrive un valore nel record;
+  - `s` mette un testo nella tabella dei testi e restituisce la sua posizione.
+- `w(s(cs.id))`: mette l'id nella tabella e scrive la sua posizione. **1 valore.**
+- `pos(cs.pos, w, s)`: `pos` è una funzione che trovi all'inizio del file. Scrive x, y e il
+  nome della stanza. **3 valori.**
+- `w(num(cs.progress))`: il lavoro già fatto sul cantiere. **1 valore.**
+- `w(num(cs.progressTotal))`: il lavoro che serve in tutto per finirlo. **1 valore.**
+- `num(...)` trasforma quello che dà il gioco in un numero che `w` accetta: un intero da 0 in su.
+  Se il gioco non dà niente (`undefined`), diventa 0.
+
+I nomi `progress` e `progressTotal` sono quelli della documentazione ufficiale di
+`ConstructionSite`. Le altre righe restano commenti: quei campi non vengono inviati.
+
+### Cosa può scrivere `w`
+
+`w` accetta solo numeri interi da 0 a 4294967295. Tutto il resto va trasformato prima, e le
+righe del file lo fanno già. Per leggerle:
+
+| Il dato è... | In JS | Valori | In Rust il campo è | e si legge con |
+|---|---|---|---|---|
+| un testo (id, nome) | `w(s(testo))` | 1 | `&'a str` | `r.str()` |
+| un numero | `w(num(numero))` | 1 | `u32` | `r.u32()` |
+| vero/falso | `w(condizione ? 1 : 0)` | 1 | `bool` | `r.bool()` |
+| una posizione | `pos(oggetto.pos, w, s)` | 3 | `Pos<'a>` | `r.pos()` |
+| una lista (uno store, un corpo...) | `w(s(storeText(...)))` | 1 | `Store<'a>`, `Body<'a>`... | `Store(r.str())` |
+
+`condizione ? 1 : 0` vuol dire "1 se la condizione è vera, altrimenti 0". Le liste sono spiegate
+in [Liste: store, body e altre](#liste-store-body-e-altre).
+
+---
+
+## Passo 3: i campi nel tipo
+
+Ora Rust deve sapere che anche un cantiere ha questi due campi. Apri `src/world.rs` e cerca
+`pub struct ConstructionSite`.
+
+**Prima:**
+
+```rust
+pub struct ConstructionSite<'a> {
+    pub id: &'a str,
+    pub pos: Pos<'a>,
+    // /// What it builds: compare with `StructureType::Road.value()`.
+    // pub structure_type: &'a str,
+    // /// Work done.
+    // pub progress: u32,
+    // /// Work needed in total.
+    // pub progress_total: u32,
+    // /// It is yours.
+    // pub my: bool,
+    // /// The player who owns it, "" if none.
+    // pub owner: &'a str,
+    // /// Effects on it, such as powers: see `Effects`.
+    // pub effects: Effects<'a>,
+}
+```
+
+**Dopo:**
+
+```rust
+pub struct ConstructionSite<'a> {
+    pub id: &'a str,
+    pub pos: Pos<'a>,
+    // /// What it builds: compare with `StructureType::Road.value()`.
+    // pub structure_type: &'a str,
+    /// Work done.
+    pub progress: u32,
+    /// Work needed in total.
+    pub progress_total: u32,
+    // /// It is yours.
+    // pub my: bool,
+    // /// The player who owns it, "" if none.
+    // pub owner: &'a str,
+    // /// Effects on it, such as powers: see `Effects`.
+    // pub effects: Effects<'a>,
+}
+```
+
+Riga per riga:
+
 - `pub struct ConstructionSite<'a> { ... }` definisce il tipo: un gruppo di campi con un nome.
   `pub` vuol dire "pubblico": lo possono usare anche gli altri file, come i tuoi system.
-- Un campo per ogni dato scritto da JS, **nello stesso ordine**:
+- Subito sopra c'è `#[derive(Debug, Clone, Default)]`, che chiede a Rust di scrivere da solo tre
+  capacità: `Debug` permette di stampare un cantiere con `{:?}` (come nell'esempio 03), `Clone` di
+  copiarlo con `.clone()`, `Default` di crearne uno con tutti i campi vuoti (0, `""`, `false`): ti
+  servirà [nei test](#i-tuoi-test-e-default).
+- `/// Work done.` è un commento di documentazione: descrive il campo che viene subito dopo.
+- Un campo per ogni valore scritto da JS, **nello stesso ordine**:
   - `id: &'a str` è un testo (l'id del cantiere);
   - `pos: Pos<'a>` è una posizione: x, y e stanza;
   - `progress: u32` e `progress_total: u32` sono numeri interi da 0 in su. In Rust i nomi si
@@ -225,205 +292,17 @@ quanto lo snapshot". `'a` (si legge "a") è solo il nome di quella durata.
 
 Per te le conseguenze pratiche sono due:
 
-1. Copia lo schema degli altri tipi: `<'a>` dopo il nome del tipo, `&'a str` per i testi,
-   `Pos<'a>` per le posizioni. I numeri (`u32`) e i `bool` non hanno bisogno di `'a`.
+1. Non devi scriverlo tu: i campi nel file ce l'hanno già dove serve.
 2. Questi valori valgono solo durante il tick. Se vuoi ricordare un testo nella memoria
    (`BotState`), salvalo come `String`, con `.to_string()` (vedi l'esempio 02).
 
 ---
 
-## Passo 3: il campo in `World`
+## Passo 4: leggere i campi
 
-Sempre in `src/world.rs`, aggiungi la lista dei cantieri in fondo a `World`.
-
-**Prima:**
-
-```rust
-pub struct World<'a> {
-    /// `Game.time`.
-    pub time: u32,
-    pub cpu: Cpu,
-    pub creeps: Vec<Creep<'a>>,
-    pub spawns: Vec<Spawn<'a>>,
-    pub sources: Vec<Source<'a>>,
-    pub controllers: Vec<Controller<'a>>,
-    pub towers: Vec<Tower<'a>>,
-    pub hostiles: Vec<Hostile<'a>>,
-}
-```
-
-**Dopo:**
-
-```rust
-pub struct World<'a> {
-    /// `Game.time`.
-    pub time: u32,
-    pub cpu: Cpu,
-    pub creeps: Vec<Creep<'a>>,
-    pub spawns: Vec<Spawn<'a>>,
-    pub sources: Vec<Source<'a>>,
-    pub controllers: Vec<Controller<'a>>,
-    pub towers: Vec<Tower<'a>>,
-    pub hostiles: Vec<Hostile<'a>>,
-    pub construction_sites: Vec<ConstructionSite<'a>>,
-}
-```
-
-`Vec<ConstructionSite<'a>>` è una lista di cantieri. Il nome del campo (`construction_sites`)
-è quello che userai nei system: `world.construction_sites`.
-
----
-
-## Passo 4: la voce in `Section`
-
-`Section` è l'elenco dei nomi delle sezioni (vedi [00 · Concetti](00-concetti.md)). Il nome
-nuovo va aggiunto in tre posti, tutti in `src/world.rs` e tutti **in fondo**, per restare
-nello stesso ordine di `SECTIONS` in JS.
-
-### 4a. L'elenco dei nomi
+Ora apri `src/protocol.rs` e cerca `impl<'a> Decode<'a> for ConstructionSite<'a>`.
 
 **Prima:**
-
-```rust
-pub enum Section {
-    Creeps,
-    Spawns,
-    Sources,
-    Controllers,
-    Towers,
-    Hostiles,
-}
-```
-
-**Dopo:**
-
-```rust
-pub enum Section {
-    Creeps,
-    Spawns,
-    Sources,
-    Controllers,
-    Towers,
-    Hostiles,
-    ConstructionSites,
-}
-```
-
-Da qui in poi puoi scrivere `Section::ConstructionSites`. L'ordine delle voci è l'ordine delle
-sezioni nello snapshot.
-
-### 4b. `ALL`, la lista di tutte le sezioni
-
-**Prima:**
-
-```rust
-    pub const ALL: &[Section] = &[
-        Section::Creeps,
-        Section::Spawns,
-        Section::Sources,
-        Section::Controllers,
-        Section::Towers,
-        Section::Hostiles,
-    ];
-```
-
-**Dopo:**
-
-```rust
-    pub const ALL: &[Section] = &[
-        Section::Creeps,
-        Section::Spawns,
-        Section::Sources,
-        Section::Controllers,
-        Section::Towers,
-        Section::Hostiles,
-        Section::ConstructionSites,
-    ];
-```
-
-`ALL` è la lista di tutte le sezioni, in ordine. La usano i test per costruire snapshot finti.
-Se la dimentichi, il codice compila lo stesso, ma alcuni test falliscono (vedi
-[Se non funziona](#se-non-funziona)).
-
-### 4c. Il nome della sezione
-
-**Prima:**
-
-```rust
-    pub const fn key(self) -> &'static str {
-        match self {
-            Section::Creeps => "creeps",
-            Section::Spawns => "spawns",
-            Section::Sources => "sources",
-            Section::Controllers => "controllers",
-            Section::Towers => "towers",
-            Section::Hostiles => "hostiles",
-        }
-    }
-```
-
-**Dopo:**
-
-```rust
-    pub const fn key(self) -> &'static str {
-        match self {
-            Section::Creeps => "creeps",
-            Section::Spawns => "spawns",
-            Section::Sources => "sources",
-            Section::Controllers => "controllers",
-            Section::Towers => "towers",
-            Section::Hostiles => "hostiles",
-            Section::ConstructionSites => "construction_sites",
-        }
-    }
-```
-
-`key` collega ogni voce di `Section` al nome che JS scrive in `key` (passo 1). A ogni tick
-Rust confronta i due nomi: se sono diversi, si ferma e te lo dice.
-
-Il `match` deve avere un ramo per ogni voce di `Section`: se questo manca, il codice non compila.
-
----
-
-## Passo 5: `impl_has_pos!`
-
-Sempre in `src/world.rs`, verso la fine, trovi questa riga.
-
-**Prima:**
-
-```rust
-impl_has_pos!(Creep, Spawn, Source, Controller, Tower, Hostile);
-```
-
-**Dopo:**
-
-```rust
-impl_has_pos!(
-    Creep,
-    Spawn,
-    Source,
-    Controller,
-    Tower,
-    Hostile,
-    ConstructionSite
-);
-```
-
-È la stessa riga con un nome in più. È scritta su più righe solo perché è diventata lunga:
-`cargo fmt` (il comando che mette in ordine gli spazi del codice) la scrive così.
-
-`impl_has_pos!` è una **macro** (le macro si riconoscono dal `!`, come `log!` e `format!`).
-Per ogni tipo della lista dice a Rust: "questo tipo ha una posizione, nel campo `pos`".
-Serve a `closest`, che cerca l'oggetto più vicino in una lista di cose con una posizione.
-
-Funziona solo con tipi che hanno un campo che si chiama proprio `pos`.
-
----
-
-## Passo 6: leggere un cantiere
-
-Ora apri `src/protocol.rs` e cerca la riga `pub fn decode<'a>(`. Subito **sopra** (dopo la `}`
-che chiude il `Decode` di `Hostile`), aggiungi:
 
 ```rust
 impl<'a> Decode<'a> for ConstructionSite<'a> {
@@ -431,8 +310,31 @@ impl<'a> Decode<'a> for ConstructionSite<'a> {
         ConstructionSite {
             id: r.str(),
             pos: r.pos(),
+            // structure_type: r.str(),
+            // progress: r.u32(),
+            // progress_total: r.u32(),
+            // my: r.bool(),
+            // owner: r.str(),
+            // effects: Effects(r.str()),
+        }
+    }
+}
+```
+
+**Dopo:**
+
+```rust
+impl<'a> Decode<'a> for ConstructionSite<'a> {
+    fn decode(r: &mut Reader<'_, 'a>) -> Self {
+        ConstructionSite {
+            id: r.str(),
+            pos: r.pos(),
+            // structure_type: r.str(),
             progress: r.u32(),
             progress_total: r.u32(),
+            // my: r.bool(),
+            // owner: r.str(),
+            // effects: Effects(r.str()),
         }
     }
 }
@@ -442,117 +344,22 @@ Riga per riga:
 
 - `impl<'a> Decode<'a> for ConstructionSite<'a>`: "ecco come si legge un `ConstructionSite`
   dallo snapshot". `Decode` è un trait, come `System` nell'esempio 01: una capacità con delle
-  funzioni da scrivere. Le varie `'a` sono le stesse del passo 2: copiale così come sono, come
-  nei `Decode` degli altri tipi.
+  funzioni da scrivere.
 - `fn decode(r: &mut Reader<'_, 'a>) -> Self`: `r` è il **lettore**. Tiene il segno di dove è
-  arrivato nella fila di numeri, e ogni lettura lo fa andare avanti. `-> Self` vuol dire
-  "restituisce un valore del tipo stesso", cioè un `ConstructionSite`.
+  arrivato nella fila di numeri, e ogni lettura lo fa avanzare. `-> Self` vuol dire "restituisce
+  un valore del tipo stesso", cioè un `ConstructionSite`.
 - `ConstructionSite { ... }` costruisce il cantiere, un campo alla volta:
   - `id: r.str()` legge 1 valore e lo cerca nella tabella dei testi;
   - `pos: r.pos()` legge 3 valori: x, y e il nome della stanza;
-  - `progress: r.u32()` e `progress_total: r.u32()` leggono 1 numero ciascuno.
+  - `progress: r.u32()` e `progress_total: r.u32()` leggono un numero ciascuno.
 
 Rust esegue queste righe dall'alto in basso, quindi **l'ordine delle righe è l'ordine di
-lettura**. Deve essere lo stesso dei `w(...)` del passo 1. Se scambi due righe con lo stesso
-tipo (qui `progress` e `progress_total`) il codice funziona lo stesso, ma i due numeri finiscono
-nel campo sbagliato.
-
-Qui non serve aggiungere `ConstructionSite` agli `use` all'inizio del file: `world::*` prende già
-tutto quello che c'è in `src/world.rs`.
+lettura**, ed è lo stesso dei `w(...)` del passo 2. Per questo togli il commento alle righe dove
+sono, senza spostarle.
 
 ---
 
-## Passo 7: la riga in `decode()`
-
-Subito sotto c'è la funzione `decode()`, che legge lo snapshot intero.
-
-**Prima:**
-
-```rust
-pub fn decode<'a>(buf: &[u32], strings: &[&'a str]) -> World<'a> {
-    let mut r = Reader::new(buf, strings);
-    // Struct fields are evaluated top to bottom: this IS the section order.
-    let world = World {
-        time: r.u32(),
-        cpu: Cpu {
-            limit: r.u32(),
-            tick_limit: r.u32(),
-            bucket: r.u32(),
-            used: f64::from(r.u32()) / 1000.0, // JS writes microseconds
-        },
-        creeps: r.section(Section::Creeps),
-        spawns: r.section(Section::Spawns),
-        sources: r.section(Section::Sources),
-        controllers: r.section(Section::Controllers),
-        towers: r.section(Section::Towers),
-        hostiles: r.section(Section::Hostiles),
-    };
-    r.finish();
-    world
-}
-```
-
-**Dopo:**
-
-```rust
-pub fn decode<'a>(buf: &[u32], strings: &[&'a str]) -> World<'a> {
-    let mut r = Reader::new(buf, strings);
-    // Struct fields are evaluated top to bottom: this IS the section order.
-    let world = World {
-        time: r.u32(),
-        cpu: Cpu {
-            limit: r.u32(),
-            tick_limit: r.u32(),
-            bucket: r.u32(),
-            used: f64::from(r.u32()) / 1000.0, // JS writes microseconds
-        },
-        creeps: r.section(Section::Creeps),
-        spawns: r.section(Section::Spawns),
-        sources: r.section(Section::Sources),
-        controllers: r.section(Section::Controllers),
-        towers: r.section(Section::Towers),
-        hostiles: r.section(Section::Hostiles),
-        construction_sites: r.section(Section::ConstructionSites),
-    };
-    r.finish();
-    world
-}
-```
-
-- `r.section(Section::ConstructionSites)` legge l'intestazione della sezione (nome, valori per
-  record, numero di record), controlla che sia quella giusta, e poi legge tutti i record con il
-  `decode` del passo 6. Il risultato è la lista che finisce in `world.construction_sites`.
-- Anche qui l'ordine delle righe è l'ordine di lettura: la nuova riga va in fondo, come in JS.
-- `r.finish()` controlla che JS non abbia mandato altro dopo l'ultima sezione.
-
----
-
-## Passo 8: il test
-
-In fondo a `src/protocol.rs` c'è il test `decodes_every_section`. Costruisce uno snapshot
-finto con tutte le sezioni e controlla che Rust lo legga. Senza la sezione nuova fallisce,
-perché lo snapshot finto non ce l'ha.
-
-**Prima:**
-
-```rust
-            .section("hostiles", 5, &[&[enemy, 40, 40, room, 900]]);
-```
-
-**Dopo:**
-
-```rust
-            .section("hostiles", 5, &[&[enemy, 40, 40, room, 900]])
-            .section("construction_sites", 6, &[]);
-```
-
-- `.section(nome, valori per record, record)` aggiunge una sezione allo snapshot finto.
-- `&[]` è una lista vuota: zero cantieri. Basta per dire al test che la sezione esiste.
-- Il `;` si sposta in fondo all'ultima riga: chiude tutta la catena di `.section(...)`.
-
----
-
-## Passo 9: compila e prova
+## Passo 5: compila e prova
 
 1. Nella cartella del progetto:
 
@@ -628,89 +435,244 @@ Due cose da sapere:
 
 ---
 
+## Liste: store, body e altre
+
+Alcuni dati sono una lista: cosa contiene un container, le parti del corpo di un creep, gli
+effetti su un oggetto. JS li invia come **un solo testo**, per esempio `"energy:300,H:500"`, e in
+Rust li leggi con i piccoli tipi di `src/world/lists.rs`:
+
+| Tipo del campo | Il testo inviato da JS | Cosa puoi chiedere |
+|---|---|---|
+| `Store` | `"energy:300,H:500"` | `store.get(ResourceType::Energy)` dà 300; `store.used()` dà 800; `store.iter()` dà ogni risorsa con la sua quantità |
+| `Body` | `"work:100,move:100"` | `body.count(Part::Work)` conta le parti `WORK`; `body.active(Part::Work)` solo quelle che funzionano ancora; `body.parts()` dà ogni parte |
+| `Effects` | `"6:3:20"` | `effects.get(Power::OperateExtension.value())` dà l'effetto, se c'è |
+| `Powers` | `"1:2:0"` | `powers.get(Power::GenerateOps)` dà livello e cooldown |
+| `Directions` | `"1,3"` | `directions.iter()` dà `Direction::Top`, poi `Direction::Right` |
+
+Un campo lista si accende come gli altri, nei tre posti. Per esempio lo `store` dei container
+(dopo aver acceso la sezione `containers`, come nel passo 1):
+
+| File | La riga a cui togliere il commento |
+|---|---|
+| `js_src/protocol.js` | `w(s(storeText(ct.store))); // store` |
+| `src/world.rs` | `pub store: Store<'a>,` (e la sua descrizione sopra) |
+| `src/protocol.rs` | `store: Store(r.str()),` |
+
+Poi, in un system:
+
+```rust
+for ct in &world.containers {
+    let energy = ct.store.get(ResourceType::Energy);
+    log!("container {}: {} energy", ct.id, energy);
+}
+```
+
+`ResourceType`, `Part`, `Power` e `Direction` vengono da `crate::api`: aggiungili alle righe
+`use` all'inizio del file, come hai fatto con `Part` nell'esempio 01.
+
+---
+
+## Tutte le sezioni
+
+Ogni sezione è una lista di `World`, del tipo nella seconda colonna. Per vedere quali campi ha un
+tipo, apri `src/world.rs`: ogni tipo li elenca tutti, quelli spenti come commenti con una breve
+descrizione. I commenti all'inizio di `js_src/protocol.js` riassumono gli interruttori.
+
+| Sezione (`world.` ...) | Tipo | Cosa contiene | All'inizio |
+|---|---|---|---|
+| `creeps` | `Creep` | i tuoi creep (`Game.creeps`), anche quelli che stanno nascendo | **accesa** |
+| `spawns` | `Spawn` | i tuoi spawn (`Game.spawns`) | **accesa** |
+| `sources` | `Source` | le source delle stanze visibili | **accesa** |
+| `controllers` | `Controller` | i controller delle stanze visibili che sono tuoi | **accesa** |
+| `towers` | `Tower` | le tue torri | **accesa** |
+| `hostiles` | `Hostile` | i creep nemici delle stanze visibili | **accesa** |
+| `extensions` | `Extension` | le tue extension | spenta |
+| `storages` | `Storage` | i tuoi storage | spenta |
+| `links` | `Link` | i tuoi link | spenta |
+| `labs` | `Lab` | i tuoi laboratori | spenta |
+| `terminals` | `Terminal` | i tuoi terminal | spenta |
+| `factories` | `Factory` | le tue factory | spenta |
+| `extractors` | `Extractor` | i tuoi extractor | spenta |
+| `observers` | `Observer` | i tuoi observer | spenta |
+| `power_spawns` | `PowerSpawn` | i tuoi power spawn | spenta |
+| `nukers` | `Nuker` | i tuoi nuker | spenta |
+| `ramparts` | `Rampart` | i tuoi rampart | spenta |
+| `containers` | `Container` | i container delle stanze visibili | spenta |
+| `roads` | `Road` | le strade delle stanze visibili | spenta |
+| `walls` | `Wall` | i muri delle stanze visibili | spenta |
+| `terminal_nodes` | `TerminalNode` | i terminal node delle stanze visibili | spenta |
+| `portals` | `Portal` | i portali delle stanze visibili | spenta |
+| `keeper_lairs` | `KeeperLair` | le tane dei keeper delle stanze visibili | spenta |
+| `power_banks` | `PowerBank` | i power bank delle stanze visibili | spenta |
+| `invader_cores` | `InvaderCore` | gli invader core delle stanze visibili | spenta |
+| `hostile_structures` | `HostileStructure` | le strutture degli altri giocatori e degli NPC del gioco, di ogni tipo, nelle stanze visibili | spenta |
+| `other_controllers` | `Controller` | i controller delle stanze visibili che non sono tuoi | spenta |
+| `minerals` | `Mineral` | i minerali delle stanze visibili | spenta |
+| `deposits` | `Deposit` | i deposit delle stanze visibili | spenta |
+| `dropped_resources` | `DroppedResource` | le risorse a terra nelle stanze visibili | spenta |
+| `tombstones` | `Tombstone` | le tombe delle stanze visibili | spenta |
+| `ruins` | `Ruin` | le rovine delle stanze visibili | spenta |
+| `construction_sites` | `ConstructionSite` | i tuoi cantieri (`Game.constructionSites`), in tutte le stanze | spenta |
+| `hostile_construction_sites` | `ConstructionSite` | i cantieri degli altri giocatori nelle stanze visibili | spenta |
+| `flags` | `Flag` | le tue bandiere (`Game.flags`), in tutte le stanze | spenta |
+| `nukes` | `Nuke` | le nuke in arrivo nelle stanze visibili | spenta |
+| `power_creeps` | `PowerCreep` | i tuoi power creep (`Game.powerCreeps`), in gioco o no | spenta |
+| `hostile_power_creeps` | `PowerCreep` | i power creep degli altri giocatori nelle stanze visibili | spenta |
+| `rooms` | `Room` | le stanze visibili (`Game.rooms`) | spenta |
+
+Due cose da sapere:
+
+- Un numero che il gioco non dà diventa 0, e un testo diventa `""`. Per esempio
+  `reservation_ticks_to_end` di un controller è 0 se nessuno l'ha prenotato.
+- Tipi e nomi come `structure_type` o `mineral_type` sono testi così come li scrive il gioco.
+  Confrontali con gli enum di `crate::api`, per esempio
+  `site.structure_type == StructureType::Road.value()`.
+
+---
+
+## I tuoi test e `Default`
+
+Se nei tuoi test costruisci oggetti a mano, come negli esempi 01–04:
+
+```rust
+let bob = Creep {
+    name: "Bob",
+    pos: Pos::new(10, 10, "W1N1"),
+    energy_used: 0,
+    energy_free: 50,
+    spawning: false,
+};
+```
+
+dopo che accendi un campo di `Creep` (per esempio `hits`) il test non compila più:
+``missing field `hits` in initializer of `world::Creep<'_>` ``. Ogni campo deve avere un valore.
+Aggiungi `..Default::default()` come ultima riga, come fai già con `World` nell'esempio 01: vuol
+dire "tutti gli altri campi con il loro valore vuoto" (0, `""`, `false`).
+
+```rust
+let bob = Creep {
+    name: "Bob",
+    pos: Pos::new(10, 10, "W1N1"),
+    energy_used: 0,
+    energy_free: 50,
+    spawning: false,
+    ..Default::default()
+};
+```
+
+I test dello starter (in fondo a `src/protocol.rs`) non ne hanno bisogno: continuano a funzionare
+qualunque campo accendi.
+
+## Se il gioco aggiunge qualcosa di nuovo
+
+Tutto quello che il gioco ha oggi è già nello starter. Se un aggiornamento del gioco aggiunge:
+
+- **un campo** a un oggetto: aggiungilo nei tre posti dei [due interruttori](#i-due-interruttori),
+  in fondo alla lista dei campi, nella stessa posizione in tutti e tre;
+- **un nuovo tipo di oggetto**: aggiungi una sezione. Copiane una che c'è già, per esempio
+  `flags`, e cambia i nomi. I posti sono: la voce in `SECTIONS` (`js_src/protocol.js`); in
+  `src/world.rs` il tipo, il campo in `World`, la voce in `Section`, in `Section::ALL` e in
+  `Section::key`, e il nome in `impl_has_pos!` se il tipo ha una `pos`; in `src/protocol.rs` il
+  `Decode` e la riga in `decode()`. Mettila in fondo a ogni lista, così l'ordine resta uguale
+  dappertutto. Se dimentichi un posto, il compilatore o i controlli di Rust ti dicono quale.
+
+---
+
 ## Se non funziona
 
 ### Errori di `cargo test` o di compilazione
 
-Di solito vuol dire che hai saltato un passo. Il compilatore può dare più errori insieme:
-guarda il primo. Il messaggio dice quale passo manca:
+Di solito vuol dire che hai tolto il commento a un campo in un posto ma non in un altro. Il
+compilatore può dare più errori insieme: guarda il primo.
 
-| Il messaggio contiene | Hai dimenticato |
+| Il messaggio contiene | Cosa manca |
 |---|---|
-| ``cannot find type `ConstructionSite` in this scope`` | il passo 2 (il tipo) |
-| `` has no field named `construction_sites` `` oppure ``no field `construction_sites` on type`` | il passo 3 (il campo in `World`) |
-| ``no variant, associated function, or constant named `ConstructionSites` found for enum`` | il passo 4a (la voce in `Section`) |
-| ``non-exhaustive patterns: `world::Section::ConstructionSites` not covered`` | il passo 4c (il ramo in `key`) |
-| ``the trait bound `world::ConstructionSite<'_>: world::HasPos<'_>` is not satisfied`` | il passo 5 (`impl_has_pos!`). Compare solo se usi `closest` sui cantieri |
-| ``the trait bound `ConstructionSite<'_>: Decode<'_>` is not satisfied`` | il passo 6 (il `Decode`) |
-| ``missing field `construction_sites` in initializer of`` | il passo 7 (la riga in `decode()`) |
-| il test `decodes_every_section` fallisce con `JS sent 6 sections, but Rust expects section "construction_sites" next` | il passo 8 (il test) |
-| falliscono i test `full_tick_through_buffers` e `rejects_extra_section` | il passo 4b (`ALL`) |
+| ``struct `world::ConstructionSite<'_>` has no field named `progress` `` | il passo 3: il campo nel tipo (`src/world.rs`) |
+| ``missing field `progress` in initializer of `world::ConstructionSite<'_>` `` | il passo 4: il campo nel `Decode` (`src/protocol.rs`) |
+| ``no field `progress` on type `&world::ConstructionSite<'_>` `` | un tuo system usa un campo ancora spento: accendilo (passi 2–4) |
+| ``missing field `hits` in initializer of `world::Creep<'_>` `` in un tuo test | `..Default::default()`, vedi [I tuoi test e `Default`](#i-tuoi-test-e-default) |
 
 `world::` davanti a un nome indica solo il file dove si trova (`src/world.rs`).
 
 ### Errori nel gioco: Rust e JS non sono d'accordo
 
-Rust controlla lo snapshot a ogni tick. Se non torna, si ferma con un panic. In console vedi
-il file e la riga di Rust dove si è accorto del problema, e poi una frase che dice cosa non va e
-cosa correggere. Per esempio, se aggiungi la sezione in JS ma non in Rust:
+Rust controlla lo snapshot a ogni tick. Se i campi di JS e di Rust non sono lo stesso numero, si
+ferma con un panic. In console vedi il file e la riga di Rust dove si è accorto del problema, e
+poi una frase che dice cosa non va. Per esempio, se accendi i campi in JS (passo 2) ma non in
+Rust:
 
 ```text
-Rust panic at src\protocol.rs:273:7:
-snapshot error: JS sends section "construction_sites" that Rust does not decode: add it to `World`, `Section` and decode(), or remove it from SECTIONS in js_src/protocol.js
+Rust panic at src\protocol.rs:796:31:
+snapshot error (section "construction_sites", record 0): JS writes 6 values per record but Rust reads 4. `write` in js_src/protocol.js and `Decode` in src/protocol.rs must read the same fields
 ```
 
 (I numeri dopo il nome del file sono la riga e la colonna: nel tuo file possono essere diversi.)
 
-Le frasi possibili:
-
 | Cosa è successo | La frase in console |
 |---|---|
-| la sezione c'è in JS ma non in Rust | `JS sends section "construction_sites" that Rust does not decode: ...` |
-| la sezione c'è in Rust ma non in JS | `JS sent 6 sections, but Rust expects section "construction_sites" next: add it to SECTIONS in js_src/protocol.js` |
-| l'ordine delle sezioni è diverso | `JS sends section "construction_sites" where Rust expects "hostiles". ...` |
-| JS scrive più valori di quelli che Rust legge | `(section "construction_sites", record 0): JS writes 7 values per record but Rust reads 6. ...` |
-| Rust legge più valori di quelli che JS scrive | `(section "construction_sites", record 0): Rust reads more than the 5 values that JS writes per record. ...` |
+| un campo è acceso in JS ma non in Rust | `(section "construction_sites", record 0): JS writes 6 values per record but Rust reads 4. ...` |
+| un campo è acceso in Rust ma non in JS | `(section "construction_sites", record 0): Rust reads more than the 4 values that JS writes per record. ...` |
+
+Rust confronta i campi sugli oggetti che riceve: con zero cantieri non c'è niente da
+confrontare, e l'errore compare solo quando arriva il primo. Per provare, piazza un cantiere.
 
 Dopo un panic il bot viene riavviato al tick successivo (vedi [Errors and diagnostics](../../reference.md#errors-and-diagnostics), in inglese).
 Correggi, ricompila e ricarica.
 
 ### Errori nel gioco: JS non riesce a scrivere lo snapshot
 
-Questi errori vengono dalla parte JS (passo 1): per esempio un nome di campo sbagliato, o `len`
-che non corrisponde ai `w(...)`. Non fermano il bot: quel tick viene saltato, e la console
-dice dove guardare. Per esempio, con `cs.progressTotall` (una `l` di troppo):
+Questi errori vengono dalla parte JS: per esempio un nome di campo sbagliato. Non fermano il
+bot: quel tick viene saltato, e la console dice dove guardare. Per esempio, con `cs.structureTyp`
+al posto di `cs.structureType`:
 
 ```text
-ERROR: snapshot not built, tick skipped. Check SECTIONS in js_src/protocol.js. section "construction_sites", record 0 [construction site ...], value 5: w() expects an integer from 0 to 4294967295, got undefined (write booleans as 1 or 0)
+ERROR: snapshot not built, tick skipped. Check SECTIONS in js_src/protocol.js. section "construction_sites", record 0 [construction site ...], value 4: s() expects a string, got undefined
 ```
 
 - `record 0` è il primo cantiere della lista; tra parentesi quadre c'è il cantiere stesso;
-- `value 5` è il sesto valore del record (si conta da 0): qui `progressTotal`;
+- `value 4` è il quinto valore del record (si conta da 0): qui `structure_type`;
 - `got undefined` vuol dire che il campo non esiste: controlla come l'hai scritto.
 
-Se invece `len` non corrisponde al numero di `w(...)`, la frase è
-`write() wrote 5 values but len is 6. len must count the w() calls of one record`.
+Un numero invece passa per `num(...)`, che trasforma un valore mancante in 0: un campo numerico
+scritto male non dà errore, vale sempre 0. Se un campo vale sempre 0, controlla come l'hai
+scritto.
+
+Un altro errore che puoi vedere: `write() wrote 5 values, but 4 for record 0. Every record must
+write the same values: no w() inside an if`. Ogni record deve scrivere gli stessi campi: non
+mettere un `w(...)` dentro un `if`. Se un valore non c'è sempre, scrivi 0 (o `""`) quando manca,
+come fanno già le righe del file.
+
+### `world.construction_sites` è sempre vuota
+
+- La sezione è ancora spenta: controlla `enabled: true` (passo 1).
+- Nel gioco non hai cantieri.
+
+Se dai un ordine a un oggetto di una sezione spenta, la console dice
+`the section is off (enabled: false in js_src/protocol.js)`.
 
 ---
 
 ## Quanto costa
 
-Ogni sezione costa un po' di CPU a ogni tick, in JS, per raccogliere gli oggetti e scrivere i
-numeri. Per pochi oggetti è pochissimo, ma una sezione con migliaia di oggetti (per esempio
-tutte le strade di tutte le stanze) si sente.
+Ogni sezione accesa, e ogni campo, costa un po' di CPU a ogni tick, in JS, per raccogliere gli
+oggetti e scrivere i numeri. Per pochi oggetti è pochissimo, ma una sezione con migliaia di
+oggetti (per esempio tutte le strade di tutte le stanze) si sente. Le liste (`Store`, `Body`...)
+costano un po' più dei numeri, perché JS deve trasformarle in testo.
 
-Metti nello snapshot solo quello che Rust usa davvero. Se un oggetto ti serve solo ogni tanto,
-e ne conosci l'id, puoi dargli un ordine senza nessuna sezione, con `ObjRef::id(id)` (vedi
+Accendi solo quello che Rust usa davvero. Se un oggetto ti serve solo ogni tanto, e ne conosci
+l'id, puoi dargli un ordine senza nessuna sezione, con `ObjRef::id(id)` (vedi
 [00 · Concetti](00-concetti.md)).
 
 ## Riepilogo
 
 - Una sezione è una lista di oggetti dello stesso tipo, scritta da JS come numeri e letta da
-  Rust nello stesso ordine.
-- Per aggiungerne una: la voce in `SECTIONS` (JS); il tipo, il campo in `World` e la voce in
-  `Section` (`src/world.rs`); il `Decode`, la riga in `decode()` e il test (`src/protocol.rs`).
-- `len` conta i `w(...)` di un record: una posizione vale 3.
+  Rust nello stesso ordine. Tutte le sezioni del gioco ci sono già: le accendi con
+  `enabled: true` in `js_src/protocol.js`.
+- Un campo si accende togliendo `// ` in tre posti: `js_src/protocol.js` (JS lo scrive),
+  `src/world.rs` (il campo del tipo) e `src/protocol.rs` (Rust lo legge). Non spostare le righe:
+  il loro ordine è l'ordine di lettura.
+- Le liste (store, body, effetti...) viaggiano come testo e si leggono con `Store`, `Body` e gli
+  altri tipi di `src/world/lists.rs`.
 - I testi sono `&'a str` e valgono solo per il tick: per ricordarli, salvali come `String`.
-- Rust controlla a ogni tick nomi, ordine e numero di valori, ma non il significato: l'ordine
-  dei campi controllalo tu.
+- Nei tuoi test, `..Default::default()` riempie i campi che non scrivi.
+- Accendi solo quello che usi: ogni campo costa CPU a ogni tick.
