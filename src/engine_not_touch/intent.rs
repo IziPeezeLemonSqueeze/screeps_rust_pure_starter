@@ -30,6 +30,7 @@ pub mod tag {
     pub const POS: u32 = 7; //  x, y, room string                -> new RoomPosition(x, y, room)
     pub const LIST: u32 = 8; // n, arg × n                       -> array
     pub const MAP: u32 = 9; //  n, (key string, arg) × n         -> object
+    pub const NULL: u32 = 10; //                                 -> null
 }
 
 /// A game object, the way JS will find it.
@@ -91,6 +92,9 @@ pub enum Arg {
     /// `undefined`. Trailing `Undefined` arguments are not sent, so an optional
     /// JS parameter left as `None` is really left out.
     Undefined,
+    /// `null`, where the game wants it to clear a value, such as
+    /// `RawMemory.setActiveForeignSegment(null)`.
+    Null,
     Num(f64),
     Bool(bool),
     Str(String),
@@ -262,6 +266,7 @@ impl Encoder {
     fn arg(&mut self, a: &Arg) {
         match a {
             Arg::Undefined => self.buf.push(tag::UNDEFINED),
+            Arg::Null => self.buf.push(tag::NULL),
             Arg::Num(n) => {
                 let bits = n.to_bits();
                 self.buf
@@ -381,5 +386,11 @@ mod tests {
             vec![Arg::Undefined, 7u32.into()],
         )]);
         assert_eq!(e.buf[3..6], [1, 2, tag::UNDEFINED]); // a gap in the middle is kept
+    }
+
+    #[test]
+    fn null_is_sent_also_at_the_end() {
+        let e = encode(&[Intent::new(ObjRef::game(), "f", vec![Arg::Null])]);
+        assert_eq!(e.buf[3..6], [1, 1, tag::NULL]);
     }
 }

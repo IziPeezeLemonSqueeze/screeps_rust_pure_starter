@@ -2,14 +2,27 @@
 
 How the starter works inside, and everything you can use from Rust. For a step-by-step
 introduction, start with the [examples](examples/eng/00-concepts.md).
+Versione italiana: [riferimento.md](riferimento.md).
 
 - [How a tick works](#how-a-tick-works)
 - [Project layout](#project-layout)
 - [Writing the bot](#writing-the-bot)
+  - [Reading: `ctx.world`](#reading-ctxworld)
+  - [Turning on game data](#turning-on-game-data)
+  - [Acting: the action functions](#acting-the-action-functions)
+  - [Drawing: `visual`](#drawing-visual)
+  - [Printing to the console: `log!`](#printing-to-the-console-log)
+  - [Tests](#tests)
+- [Memory](#memory)
+  - [`BotState`: `ctx.state`](#botstate-ctxstate)
+  - [Memory segments: `ctx.segments`](#memory-segments-ctxsegments)
+  - [The game's `Memory`: `ctx.memory`](#the-games-memory-ctxmemory)
+  - [Saving, loading and global resets](#saving-loading-and-global-resets)
 - [Errors and diagnostics](#errors-and-diagnostics)
+  - [Failed intents](#failed-intents)
+  - [Snapshot errors](#snapshot-errors)
 - [The snapshot (JS → Rust)](#the-snapshot-js--rust)
 - [The intents (Rust → JS)](#the-intents-rust--js)
-- [Persistence and global resets](#persistence-and-global-resets)
 - [Known limits](#known-limits)
 
 ---
@@ -19,24 +32,31 @@ introduction, start with the [examples](examples/eng/00-concepts.md).
 ```text
                  JS                                        Rust (WASM)
  ┌───────────────────────────────┐
- │ 1. collect: Game -> arrays    │
- │ 2. write:   arrays ->         │
+ │ 1. segments and Memory that   │
+ │    changed -> Rust            │
+ │ 2. collect: Game -> arrays    │
+ │ 3. write:   arrays ->         │
  │             Uint32Array       │
  │             + string table    │
  └───────────────┬───────────────┘
                  │ bot.tick(buf, strings)        ┌──────────────────────────────┐
-                 └─────────────────────────────▶ │ 3. decode  -> World          │
+                 └─────────────────────────────▶ │ 4. decode  -> World          │
                                                  │    (checks JS and Rust agree)│
-                                                 │ 4. systems -> Vec<Intent>    │
-                 ┌────────────────────────────── │ 5. encode  -> Vec<u32>       │
+                                                 │ 5. systems -> Vec<Intent>,   │
+                                                 │    then load_segments        │
+                 ┌────────────────────────────── │ 6. encode  -> Vec<u32>       │
                  │ intents, tickStrings, takeLog │              + strings       │
  ┌───────────────▼───────────────┐               └──────────────────────────────┘
- │ 6. print the log! lines       │
- │ 7. run each intent:           │
+ │ 7. print the log! lines       │
+ │ 8. write the segments and     │
+ │    Memory that Rust saved;    │
+ │    load the segments of       │
+ │    load_segments next tick    │
+ │ 9. run each intent:           │
  │    target[method](...args)    │
  │    and report the failures    │
- │ 8. every 10 ticks: save state │
- │    to a memory segment        │
+ │10. every 10 ticks: save       │
+ │    BotState to its segment    │
  └───────────────────────────────┘
 ```
 
@@ -56,7 +76,10 @@ used only by the panic hook in `src/engine_not_touch/wasm.rs`: after a panic Rus
 normally, so the hook prints the report itself. `js_src/main.js` points `console.error` to its own
 function, which writes the report to the console and sends it with `Game.notify`.
 
-Everything else goes through the two buffers above: the snapshot in, the intents out.
+Everything else goes through the two buffers above, the snapshot in and the intents out, and
+through the functions that `js_src/persistence.js` calls around `bot.tick()`, which pass the memory
+segments and `Memory` as text (see
+[Saving, loading and global resets](#saving-loading-and-global-resets)).
 
 ---
 
@@ -68,19 +91,19 @@ screeps_rust_pure_starter/
 ├── package.json
 ├── .example-screeps.yaml   # copy to .screeps.yaml and add your token
 ├── docs/
-│   ├── reference.md        # this file
+│   ├── reference.md        # this file (riferimento.md: in Italian)
 │   └── examples/           # example bots, step by step: eng/ (English), ita/ (Italian)
 ├── js_src/
 │   ├── main.js             # WASM loader, tick, error handling
 │   ├── protocol.js         # SECTIONS: what JS reads from the game (on/off); argument TAGs
 │   ├── bridge.js           # generic: buildSnapshot(), applyIntents(), LOG_FAILED_INTENTS
-│   └── persistence.js      # BotState <-> memory segment
+│   └── persistence.js      # BotState, memory segments and Memory <-> the game
 ├── js_tools/
 │   └── deploy.js           # build + upload (from the original starter)
 └── src/
     ├── lib.rs              # the crate root: the three folders below, and `prelude`
     ├── bot/                # YOUR BOT
-    │   ├── mod.rs          # ALL: your systems, in execution order (empty)
+    │   ├── mod.rs          # ALL: your systems (empty); the settings of the game's memory
     │   └── state.rs        # BotState: kept across ticks and resets (empty)
     ├── world/              # this tick's data
     │   ├── mod.rs          # World, World::read, Cpu, Pos, Section, closest()
@@ -91,11 +114,13 @@ screeps_rust_pure_starter/
         ├── wasm.rs         # #[wasm_bindgen] entry points, panic hook
         ├── protocol.rs     # Reader, Decode, snapshot checks, intent encoding
         ├── intent.rs       # Intent, ObjRef, Arg, Opts, encoding
-        ├── system.rs       # System trait, Ctx, Intents, run
+        ├── system.rs       # System trait, Ctx, Intents, run, run_with
+        ├── storage.rs      # ctx.segments, ctx.memory: memory segments and Memory as JSON
         ├── log.rs          # log! macro, panic report
         └── api/            # one function per action of the official API
             ├── constants.rs    # Part, ResourceType, StructureType... (generated)
             ├── creep.rs, power_creep.rs, room.rs, flag.rs, construction_site.rs, game.rs
+            ├── raw_memory.rs   # public segments, yours and of other players
             ├── structures.rs   # spawn, tower, link, lab, terminal...
             └── visual.rs       # room and map visuals
 ```
@@ -140,8 +165,9 @@ impl System for Hello {
 pub const ALL: &[&dyn System] = &[&hello::Hello];
 ```
 
-Systems run in the order of `ALL`, every tick. `ctx` has three parts: `ctx.world` (read),
-`ctx.state` (remember) and `ctx.out` (act).
+Systems run in the order of `ALL`, every tick. `ctx` has five parts: `ctx.world` (read),
+`ctx.out` (act) and, to remember, `ctx.state`, `ctx.segments` and `ctx.memory` (see
+[Memory](#memory)).
 
 ### Reading: `ctx.world`
 
@@ -166,23 +192,197 @@ Systems run in the order of `ALL`, every tick. `ctx` has three parts: `ctx.world
 
 These are the sections that are on at the start, with their fields that are on. `World` has a
 list for every structure and object of the game, plus your account, your market orders and
-transactions (43 in all: extensions, containers, labs, dropped resources, tombstones, flags,
-rooms, account...), and every type has all the fields of the game, but most of them are off, to
-save CPU:
+transactions (43 in all), and every type has all the fields of the game, but most of them are
+off, to save CPU: see [Turning on game data](#turning-on-game-data).
 
-- a section that is off (`enabled: false` in `js_src/protocol.js`) is always empty, and JS does
-  not even collect its objects;
-- a field that is off is a comment in two files: its `w(...)` in `js_src/protocol.js`, and in
-  `src/world/objects.rs` the field of the type and its line in the `Decode` right below.
-  Uncomment all three lines.
+### Turning on game data
 
-Fields that are lists travel as one string and are read with the types of `src/world/lists.rs`:
-`Store` (`get(ResourceType)`, `used()`, `iter()`), `Body` (`count(Part)`, `active(Part)`,
-`parts()`), `Effects`, `Powers`, `Directions` and `ShardLimits`. Numbers that can pass
-4294967295 (GCL progress, credits) are `u64`; credits and prices are in thousandths
-(`credits_milli`). A number the game does not give is 0, a string is `""`.
-[Example 05](examples/eng/05-turn-on-game-data.md) shows how to turn things on, step by step,
-and lists all the sections.
+[Example 05](examples/eng/05-turn-on-game-data.md) turns on a section and two of its fields, step
+by step.
+
+- **A section** is turned on and off with `enabled` in its entry of `SECTIONS`
+  (`js_src/protocol.js`). A section that is off is always empty, and JS does not even collect its
+  objects. An order to an object of a section that is off fails with
+  `the section is off (enabled: false in js_src/protocol.js)`.
+- **A field** that is off is a comment in three lines, turned on by removing `// `:
+
+  | File | What it does | The field off | The field on |
+  |---|---|---|---|
+  | `js_src/protocol.js`, the section's `write` | JS writes the value | `// w(num(cs.progress)); // progress` | `w(num(cs.progress)); // progress` |
+  | `src/world/objects.rs`, the type | the field of the type in Rust | `// pub progress: u32,` | `pub progress: u32,` |
+  | `src/world/objects.rs`, its `Decode` | Rust reads the value | `// progress: r.u32(),` | `progress: r.u32(),` |
+
+  The comment at the end of the JS line is the name of the field in Rust. Above every field of
+  the type, `// /// ...` is its description: uncomment it together with the field.
+- **The order** of the fields is the same in the three places, because JS writes the values and
+  Rust reads them one after the other. Uncomment the lines where they are, without moving them. If
+  the number of values differs, Rust stops with a panic (see [Snapshot errors](#snapshot-errors));
+  if only the order differs, the values end up in the wrong field and nobody notices.
+- A number the game does not give is 0, a text is `""`. Texts (`&'a str`) are borrowed from the
+  snapshot and are valid only for the tick: to keep one in `BotState`, save it as a `String`
+  (`.to_string()`).
+- Every section that is on, and every field, costs JS CPU every tick: turn on only what Rust uses.
+
+#### Field kinds
+
+`w` accepts only whole numbers from 0 to 4294967295. Every line of the file already converts its
+value:
+
+| The data is... | In JS | Values | In Rust the field is | and is read with |
+|---|---|---|---|---|
+| a text (id, name) | `w(s(text))` | 1 | `&'a str` | `r.str()` |
+| a number | `w(num(number))` | 1 | `u32` | `r.u32()` |
+| true/false | `w(condition ? 1 : 0)` | 1 | `bool` | `r.bool()` |
+| a position | `pos(object.pos, w, s)` | 3 | `Pos<'a>` | `r.pos()` |
+| a list (a store, a body...) | `w(s(storeText(...)))` | 1 | `Store<'a>`, `Body<'a>`... | `Store(r.str())` |
+| a big number (credits, GCL) | `big(number, w)` | 2 | `u64` | `r.u64()` |
+
+`num(...)` turns a missing value into 0. `big` writes the few numbers that can go beyond
+4294967295, such as the progress of your GCL, as two values.
+
+#### List fields
+
+Some data is a list: what a container holds, the parts of a creep's body, the effects on an
+object. JS sends it as one text, for example `"energy:300,H:500"`, and in Rust you read it with
+the types of `src/world/lists.rs`:
+
+| Type of the field | The text sent by JS | What you can ask |
+|---|---|---|
+| `Store` | `"energy:300,H:500"` | `store.get(ResourceType::Energy)` gives 300; `store.used()` gives 800; `store.iter()` gives every resource with its amount |
+| `Body` | `"work:100,move:100"` | `body.count(Part::Work)` counts the `WORK` parts; `body.active(Part::Work)` only those still working; `body.parts()` gives every part |
+| `Effects` | `"6:3:20"` | `effects.get(Power::OperateExtension.value())` gives the effect, if it is there |
+| `Powers` | `"1:2:0"` | `powers.get(Power::GenerateOps)` gives level and cooldown |
+| `Directions` | `"1,3"` | `directions.iter()` gives `Direction::Top`, then `Direction::Right` |
+| `ShardLimits` | `"shard0:20,shard3:10"` | `limits.get("shard3")` gives 10 |
+
+A list field is turned on like the others. For example the `store` of containers, after turning
+on the `containers` section:
+
+| File | The line to uncomment |
+|---|---|
+| `js_src/protocol.js` | `w(s(storeText(ct.store))); // store` |
+| `src/world/objects.rs`, in `pub struct Container` | `pub store: Store<'a>,` (and its description above) |
+| `src/world/objects.rs`, in its `Decode` | `store: Store(r.str()),` |
+
+```rust
+for ct in &world.containers {
+    let energy = ct.store.get(ResourceType::Energy);
+    log!("container {}: {} energy", ct.id, energy);
+}
+```
+
+`ResourceType`, `Part`, `Power` and `Direction` are in the prelude.
+
+#### All the sections
+
+Every section is a list of `World`, of the type in the second column. The fields of every type
+are in `src/world/objects.rs`, those that are off as comments with a short description.
+
+| Section (`world.` ...) | Type | What it holds | At the start |
+|---|---|---|---|
+| `creeps` | `Creep` | your creeps (`Game.creeps`), spawning ones included | **on** |
+| `spawns` | `Spawn` | your spawns (`Game.spawns`) | **on** |
+| `sources` | `Source` | the sources of the visible rooms | **on** |
+| `controllers` | `Controller` | the controllers of the visible rooms that you own | **on** |
+| `towers` | `Tower` | your towers | **on** |
+| `hostiles` | `Hostile` | the hostile creeps of the visible rooms | **on** |
+| `extensions` | `Extension` | your extensions | off |
+| `storages` | `Storage` | your storages | off |
+| `links` | `Link` | your links | off |
+| `labs` | `Lab` | your labs | off |
+| `terminals` | `Terminal` | your terminals | off |
+| `factories` | `Factory` | your factories | off |
+| `extractors` | `Extractor` | your extractors | off |
+| `observers` | `Observer` | your observers | off |
+| `power_spawns` | `PowerSpawn` | your power spawns | off |
+| `nukers` | `Nuker` | your nukers | off |
+| `ramparts` | `Rampart` | your ramparts | off |
+| `containers` | `Container` | the containers of the visible rooms | off |
+| `roads` | `Road` | the roads of the visible rooms | off |
+| `walls` | `Wall` | the walls of the visible rooms | off |
+| `terminal_nodes` | `TerminalNode` | the terminal nodes of the visible rooms | off |
+| `portals` | `Portal` | the portals of the visible rooms | off |
+| `keeper_lairs` | `KeeperLair` | the keeper lairs of the visible rooms | off |
+| `power_banks` | `PowerBank` | the power banks of the visible rooms | off |
+| `invader_cores` | `InvaderCore` | the invader cores of the visible rooms | off |
+| `hostile_structures` | `HostileStructure` | the structures of other players and of the game's NPCs, of any type, in the visible rooms | off |
+| `other_controllers` | `Controller` | the controllers of the visible rooms that you do not own | off |
+| `minerals` | `Mineral` | the minerals of the visible rooms | off |
+| `deposits` | `Deposit` | the deposits of the visible rooms | off |
+| `dropped_resources` | `DroppedResource` | the resources on the ground in the visible rooms | off |
+| `tombstones` | `Tombstone` | the tombstones of the visible rooms | off |
+| `ruins` | `Ruin` | the ruins of the visible rooms | off |
+| `construction_sites` | `ConstructionSite` | your construction sites (`Game.constructionSites`), in all rooms | off |
+| `hostile_construction_sites` | `ConstructionSite` | the construction sites of other players in the visible rooms | off |
+| `flags` | `Flag` | your flags (`Game.flags`), in all rooms | off |
+| `nukes` | `Nuke` | the nukes landing in the visible rooms | off |
+| `power_creeps` | `PowerCreep` | your power creeps (`Game.powerCreeps`), spawned or not | off |
+| `hostile_power_creeps` | `PowerCreep` | the power creeps of other players in the visible rooms | off |
+| `rooms` | `Room` | the visible rooms (`Game.rooms`) | off |
+| `account` | `Account` | your account: GCL, GPL, shard, credits, pixels, CPU unlock | off |
+| `market_orders` | `MarketOrder` | your market orders (`Game.market.orders`) | off |
+| `incoming_transactions` | `Transaction` | your last 100 incoming transactions | off |
+| `outgoing_transactions` | `Transaction` | your last 100 outgoing transactions | off |
+
+- Types and strings such as `structure_type` or `mineral_type` are texts as the game writes them.
+  Compare them with the enums of the prelude, for example
+  `site.structure_type == StructureType::Road.value()`.
+- Your structures also have the `is_active` field (off): `false` when the room level is too low
+  to use that structure. It calls the game's `isActive()`, which costs more CPU than the other
+  fields.
+- Times in real time (not in ticks) are in seconds since 1970, such as `sign_datetime`.
+- Not in the snapshot: the terrain of the rooms, the event log (`room.getEventLog`) and the
+  orders of the other players on the market. They are big data, too heavy to send every tick.
+
+#### Your account and the market
+
+`account` is a list with one record: `world.account.first()` gives it, if the section is on.
+
+```rust
+if let Some(account) = world.account.first() {
+    log!("shard {}", account.shard_name);
+}
+```
+
+`shard_name` is on from the start; the other fields (`gcl_level`, `credits_milli`,
+`resources`...) are turned on like any other. Credits and prices have decimals, but the snapshot
+carries only whole numbers: they arrive multiplied by 1000, in the fields whose name ends in
+`_milli`. `credits_milli: 1500` means 1.5 credits; to get credits back,
+`account.credits_milli as f64 / 1000.0`.
+
+#### Your tests
+
+After you turn on a field of a type that your tests build by hand, such as `Creep` in the
+examples, those tests no longer compile:
+``missing field `hits` in initializer of `objects::Creep<'_>` ``. Add `..Default::default()` as
+the last line: it means "all the other fields with their empty value" (0, `""`, `false`).
+
+```rust
+let bob = Creep {
+    name: "Bob",
+    pos: Pos::new(10, 10, "W1N1"),
+    ..Default::default()
+};
+```
+
+The starter's tests (in `src/engine_not_touch/protocol.rs`) keep working whatever fields you turn
+on.
+
+#### If the game adds something new
+
+Every kind of object the game has today is already in the starter. If an update of the game adds:
+
+- **a field** to an object: add it in the three lines of a field, at the end of the list of
+  fields, in the same position in JS, in the type and in the `Decode`;
+- **a new kind of object**: add a section. Copy an existing one, for example `flags`, and change
+  the names. The places are: the entry in `SECTIONS` (`js_src/protocol.js`); in
+  `src/world/objects.rs` the type and its `Decode`; in `src/world/mod.rs` the field in `World`,
+  its line in `World::read`, the entry in `Section`, in `Section::ALL` and in `Section::key`, and
+  the name in `impl_has_pos!` if the type has a `pos`. Put it at the end of every list, so the
+  order stays the same everywhere. If you forget a place, the compiler or Rust's checks tell you
+  which.
+
+The files in `src/engine_not_touch/` never change.
 
 ### Acting: the action functions
 
@@ -200,6 +400,7 @@ in snake_case, and takes the acting object as its first argument:
 | `nuker`, `observer`, `power_spawn` | `launch_nuke` / `observe_room` / `process_power` |
 | `controller`, `rampart`, `structure` | `activate_safe_mode, unclaim` / `set_public` / `destroy, notify_when_attacked` |
 | `room`, `flag`, `construction_site` | `create_construction_site, create_flag` / `remove, set_color, set_position` / `remove` |
+| `raw_memory` | `set_active_foreign_segment, clear_foreign_segment, set_public_segments, set_default_public_segment` (the rest of `RawMemory` is `ctx.segments` and `ctx.memory`) |
 | `game`, `game::cpu`, `game::market`, `game::shard` | `notify` / `generate_pixel, set_shard_limits, unlock` / `cancel_order, change_order_price, create_order, deal, extend_order` / `activate_access` |
 | `visual`, `visual::map` | `circle, clear, line, poly, rect, text`: in a room (room name and x, y) / on the world map (positions) |
 
@@ -222,8 +423,8 @@ documentation (`cargo doc --open`).
   object with free keys is `Opts::new().set("key", value)`.
 
 `api` leaves out on purpose the methods that only read (`find`, `look*`, `PathFinder`...),
-`Memory`/`RawMemory` and `Game.cpu.halt`. The list and the reasons are in
-`src/engine_not_touch/api/mod.rs`.
+`Memory` and the segments (they are `ctx.memory` and `ctx.segments`), `InterShardMemory` and
+`Game.cpu.halt`. The list and the reasons are in `src/engine_not_touch/api/mod.rs`.
 
 ### Drawing: `visual`
 
@@ -255,15 +456,6 @@ ctx.out.push(visual::map::line(sp.pos, c.pos, &[]));
 The result of a call (`OK`, `ERR_NOT_IN_RANGE`...) **does not come back to Rust**: JS prints it
 in the console when it is an error (see [Failed intents](#failed-intents)).
 
-### Remembering: `BotState`
-
-What must survive from one tick to the next goes in `BotState` (`src/bot/state.rs`):
-
-- use names and ids as keys, never snapshot indexes;
-- give every field a default (`#[serde(default)]`), so the state saved by an earlier version
-  still loads;
-- keep it small: it is saved as JSON in a memory segment, which holds at most 100 KB.
-
 ### Printing to the console: `log!`
 
 ```rust
@@ -280,7 +472,133 @@ cargo test
 ```
 
 Tests run natively, without Screeps and without WASM. You test a system by building a `World`
-by hand and calling `run(&[&MySystem], &world, &mut state)`, as the examples do.
+by hand and calling `run(&[&MySystem], &world, &mut state)`, as the examples do. For segments and
+`Memory`, call `run_with` with a `Storage` that holds them:
+
+```rust
+let mut storage = Storage::default().with_segment(7, r#"{"ticks":4}"#).with_memory("{}");
+let out = run_with(&[&MySystem], &world, &mut state, &mut storage);
+let saved_segments = storage.take_segment_saves(); // [(7, "...json...")]
+let saved_memory = storage.take_memory_save(); // Some("...json...") if a system saved it
+```
+
+---
+
+## Memory
+
+The snapshot is lost at the end of every tick. What the bot must remember goes in one of three
+places, and all three survive global resets:
+
+| | `BotState` | memory segments | `Memory` |
+|---|---|---|---|
+| In a system | `ctx.state` | `ctx.segments` | `ctx.memory` |
+| Size | 100 KB | 100 KB each, ids 0 to 99 | 2 MB |
+| Loaded | always | the ones of `load_segments`, from the next tick | every tick, with `LOAD_MEMORY = true` |
+| Saved | by itself, every 10 ticks | at the end of the tick, when you call `save` | at the end of the tick, when you call `save` |
+| Good for | what the bot needs every tick to decide | data you keep for yourself: statistics, room plans | what you want to read or change from the game console |
+
+The three settings are at the bottom of `src/bot/mod.rs`: `STATE_SEGMENT`, `LOAD_MEMORY` and
+`load_segments`. [Example 06](examples/eng/06-memory.md) uses a segment and `Memory`, step by step.
+
+### `BotState`: `ctx.state`
+
+What the bot needs from one tick to the next goes in `BotState` (`src/bot/state.rs`):
+
+- use names and ids as keys, never snapshot indexes;
+- give every field a default (`#[serde(default)]`), so the state saved by an earlier version
+  still loads;
+- keep it small: it is saved as JSON in a memory segment, which holds at most 100 KB.
+
+`BotState` lives in the WASM heap: between ticks it is neither read again nor serialized again.
+Every 10 ticks it is saved in the segment `STATE_SEGMENT` (0 unless you change it), and after a
+global reset it is loaded back from there, so at most the last 10 ticks are lost. If you change
+`STATE_SEGMENT`, the bot starts with an empty state (the old one stays in the old segment):
+choose a segment you use for nothing else.
+
+### Memory segments: `ctx.segments`
+
+Besides `Memory`, the game keeps 100 memory segments, ids 0 to 99, of 100 KB each. The starter
+uses them as JSON. You choose in `src/bot/mod.rs` which ones to load:
+
+```rust
+// the segments to load, besides the one of BotState: at most 9
+pub fn load_segments(_state: &BotState, _world: &World) -> Vec<u8> {
+    vec![7]
+}
+```
+
+and a system reads and saves them as your own types:
+
+```rust
+if let Some(seg) = ctx.segments.get_mut(7) {
+    let mut stats: Stats = seg.read().unwrap_or_default();
+    stats.ticks += 1;
+    seg.save(&stats); // written at the end of the tick
+}
+```
+
+- The engine calls `load_segments` every tick, after the systems. A segment you add is in
+  `ctx.segments` from the next tick on, because the game loads it one tick later; one you take
+  out leaves it. `load_segments` gets the state and the world, so the list can change.
+- `read` turns the JSON into your type: `None` when the segment is empty or holds something
+  else. `save` writes it back at the end of the tick. Only loaded segments can be saved.
+- The segment of `BotState` (`STATE_SEGMENT`) is always loaded and is not in `ctx.segments`.
+- At most 9 segments besides the one of `BotState`: ids over 99, and ids past the ninth, are
+  left out with a line in the console. A segment longer than 100 KB is not saved: `save`
+  returns `false` and the reason is in the console.
+- Cost: JS sends a segment to Rust only on the ticks its content changes, but every `read`
+  decodes the JSON again. Read once per tick.
+- Segments of other players: `raw_memory::set_active_foreign_segment("Name", None)`, then
+  `ctx.segments.foreign()` from the next tick. Your public segments:
+  `raw_memory::set_public_segments` and `raw_memory::set_default_public_segment`.
+
+### The game's `Memory`: `ctx.memory`
+
+`Memory` is off: turn it on in `src/bot/mod.rs` with `pub const LOAD_MEMORY: bool = true;`.
+
+```rust
+let mut mem: MyMemory = ctx.memory.read().unwrap_or_default();
+mem.stats.ticks += 1;
+ctx.memory.save(&mem);
+```
+
+- `read` gives all of `Memory` as your type. With `LOAD_MEMORY = false` it returns `None`, and
+  JS never reads `Memory`.
+- `save` replaces all of `Memory`, after the systems and before the intents run. What the game
+  writes in `Memory` during the intents, such as the paths of `moveTo`, is kept. `save` works
+  also with `LOAD_MEMORY = false`.
+- The keys your type does not have are lost on `save`, `Memory.creeps` too, where `moveTo`
+  keeps its paths. To keep them, read and save a type that holds everything, such as
+  `serde_json::Map<String, serde_json::Value>`, or add to your struct
+  `#[serde(flatten)] other: serde_json::Map<String, serde_json::Value>`.
+- Cost: JS sends `Memory` to Rust only on the ticks it changes, but every `read` decodes all of
+  it. Read once per tick. `Memory` holds at most 2 MB.
+
+### Saving, loading and global resets
+
+A global reset happens when the game recreates the bot's environment, for example after a new
+upload: the WASM heap starts empty. This is how `js_src/persistence.js` moves the three memories
+between the game and Rust:
+
+- **`BotState`.** Every 10 ticks (`SAVE_EVERY` in `persistence.js`) JS saves `bot.save()` in the
+  segment `STATE_SEGMENT`. After a global reset `boot()` asks Rust for `STATE_SEGMENT`, loads it
+  and, as soon as it can be read (the next tick at the latest), passes it to `bot.init()`.
+- **Before `bot.tick()`** JS sends Rust each loaded segment, the foreign segment and, with
+  `LOAD_MEMORY`, `Memory`, but only when the text changed since the last time. Rust keeps its
+  copy in the WASM heap. After a global reset both sides start empty and JS sends everything
+  again.
+- **After `bot.tick()`**, before the intents, JS writes `Memory` with `RawMemory.set`, then the
+  segments that Rust saved. `RawMemory.set` loses what was already written in `Memory` in the
+  same tick, so it runs before anything touches `Memory`.
+- **Then** JS calls `RawMemory.setActiveSegments` with `STATE_SEGMENT` and the ids of
+  `load_segments`, every tick. Do not call it in other code: each call replaces the previous
+  list.
+- At the end of the tick the game refuses more than 10 segments in `RawMemory.segments`, loaded
+  and written together, and throws away the whole tick with them. So Rust saves only loaded
+  segments, and loads at most 10, the one of `BotState` included.
+
+`Memory` is used also by `moveTo` for paths, and every 100 ticks `main.js` removes the entries of
+dead creeps.
 
 ---
 
@@ -298,6 +616,8 @@ also emailed with `Game.notify`, grouped: at most one email every 60 minutes.
 | **CPU runs out inside Rust** | the game's timeout error | the next tick the VM is restarted |
 | **State cannot be loaded** | `BotState: segment 0 could not be loaded...` with the reason | starts again with an empty state |
 | **State too big** | `BotState NOT saved: N characters...` | does not save until the state is back under 100 KB |
+| **A segment or `Memory` too long** | `segment 7 not saved: N characters, the game takes at most 102400` | `save` returns `false`, the old content stays |
+| **`load_segments` asks for too much** | `load_segments: segment N left out...` | loads the others |
 | **Other JS errors** | `ERROR: JS error, tick skipped:` with the stack | skips the tick and goes on |
 
 Example of a panic:
@@ -335,6 +655,43 @@ There are two kinds of problems:
   when these messages become noise.
 
 Each tick shows at most 10 problems; the others are only counted.
+
+### Snapshot errors
+
+**JS and Rust do not agree.** Rust checks the snapshot every tick. If the fields of JS and Rust
+are not the same number, it stops with a panic that says what is wrong:
+
+```text
+Rust panic at src\world\mod.rs:246:35:
+snapshot error (section "construction_sites", record 0): JS writes 6 values per record but Rust reads 4. `write` in js_src/protocol.js and `Decode` in src/world/objects.rs must read the same fields
+```
+
+| What happened | The sentence in the console |
+|---|---|
+| a field is on in JS but not in Rust | `JS writes 6 values per record but Rust reads 4` |
+| a field is on in Rust but not in JS | `Rust reads more than the 4 values that JS writes per record` |
+
+The number of values can only be checked on the objects that arrive: with an empty section the
+error shows up only when the first object arrives.
+
+**JS cannot write the snapshot.** For example a wrong field name, `cs.structureTyp` instead of
+`cs.structureType`. The bot does not stop: that tick is skipped, and the console says where to
+look:
+
+```text
+ERROR: snapshot not built, tick skipped. Check SECTIONS in js_src/protocol.js. section "construction_sites", record 0 [construction site ...], value 4: s() expects a string, got undefined
+```
+
+- `record 0` is the first object of the list; between square brackets there is the object itself;
+- `value 4` is the fifth value of the record (counting from 0): here `structure_type`;
+- `got undefined` means the field does not exist: check how you spelled it.
+
+A number, instead, goes through `num(...)`, which turns a missing value into 0: a misspelled
+number field gives no error, it is always 0.
+
+`write() wrote 5 values, but 4 for record 0` means two records wrote a different number of
+values. Every record must write the same fields: do not put a `w(...)` inside an `if`, and write
+0 (or `""`) when a value is missing, as the lines of the file already do.
 
 ---
 
@@ -382,8 +739,9 @@ high and the low 32 bits, written by `big`.
 There is no version number: every tick Rust checks the section keys and order, the number of
 values per record, string indexes and booleans. If something does not add up, the panic
 explains what differs and where to fix it. The number of values can only be checked when a
-section has at least one record. [Example 05](examples/eng/05-turn-on-game-data.md) walks through
-turning on a section and its fields, and lists the messages.
+section has at least one record. How to turn on a section and its fields is in
+[Turning on game data](#turning-on-game-data); the messages are in
+[Snapshot errors](#snapshot-errors).
 
 Spawning creeps **are** in the snapshot, with `spawning = true`: so Rust counts them and does
 not lose their memory.
@@ -414,6 +772,7 @@ Strings (method names, creep names, option keys...) go in an output table, which
 | 7 | `POS` | x, y, room | `new RoomPosition(x, y, room)` |
 | 8 | `LIST` | n, arg × n | array |
 | 9 | `MAP` | n, (key, arg) × n | object |
+| 10 | `NULL` | | `null` |
 
 The tags are fixed: adding an action needs no new tags. The target uses the same format
 (`SNAP`, `ID` or `PATH`). Trailing `UNDEFINED` arguments are not sent, so an optional parameter
@@ -437,21 +796,6 @@ the others.
 
 ---
 
-## Persistence and global resets
-
-- `BotState` lives in a `thread_local!` in the WASM heap. Between ticks it is neither read
-  again nor serialized again.
-- Every 10 ticks `persistence.js` saves `bot.save()` in segment 0 of `RawMemory`
-  (`SAVE_EVERY`, `STATE_SEGMENT`).
-- After a global reset the heap is empty. `boot()` activates segment 0 and, as soon as it can
-  be read (the next tick at the latest), passes it to `bot.init()`.
-- If your code calls `RawMemory.setActiveSegments`, include segment 0 in the list.
-
-The bot does not use `Memory` for its own state. `Memory` is used by `moveTo` for paths, and
-every 100 ticks `main.js` removes the entries of dead creeps.
-
----
-
 ## Known limits
 
 - **Action results.** The code a call returns does not come back to Rust: it is only printed
@@ -466,6 +810,8 @@ every 100 ticks `main.js` removes the entries of dead creeps.
   `Section::Creeps.at(0)` and `ObjRef::creep("Bob")` are different even if they are the same
   creep. Always use the same form, `Section::X.at(i)` for snapshot objects.
 - **Pathfinding.** `moveTo` uses the game's pathfinding, in JS.
+- **`InterShardMemory`.** Not supported: the starter reads and writes only the memory of its own
+  shard.
 - **State format.** The state is JSON (`serde_json`): readable, and new fields with
   `#[serde(default)]` load from older saves. With the memory of example 03, 500 creeps take about
   33 KB of the 100 KB segment. A binary format would be about half the size, but it fails to
@@ -475,4 +821,6 @@ every 100 ticks `main.js` removes the entries of dead creeps.
   time its own systems. To measure Rust, compare `Game.cpu.getUsed()` in `js_src/main.js` before
   and after `bot.tick()`.
 - **Snapshot cost.** Every section that is on, and every field, costs JS CPU every tick, more
-  with more objects. Turn on only what Rust uses: a section that is off costs nothing.
+  with more objects. Turn on only what Rust uses: a section that is off costs nothing. If you
+  need an object only now and then and you know its id, you can give it orders with
+  `ObjRef::id(id)`, without any section.

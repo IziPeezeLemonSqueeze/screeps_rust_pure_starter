@@ -2,33 +2,23 @@
 
 ## Cosa ottieni
 
-Alla fine di questo esempio:
+In questo esempio i worker imparano a ricordare cosa stanno facendo. Alla fine:
 
-- ogni worker ricorda **cosa sta facendo**: niente, raccogliere da una source precisa, oppure
+- ogni worker ricorda il suo **compito**: niente, raccogliere da una source precisa, oppure
   potenziare il controller;
-- ogni worker sceglie una source e ci resta fedele finché non è pieno, anche se nel
-  frattempo l'ordine delle liste dello snapshot cambia;
+- ogni worker sceglie una source e ci resta fedele finché non è pieno, anche se nel frattempo
+  l'ordine delle liste dello snapshot cambia;
 - un system nuovo, `Workers`, prende il posto di `Harvesters`.
 
-Imparerai anche ad aggiungere un campo alla memoria senza perdere quella già salvata, e a
-ritrovare un oggetto dal suo `id`.
+`Harvesters` decide tutto da capo a ogni tick, guardando solo dove si trova il creep. Con un
+compito in memoria, invece, il creep passa da uno stato all'altro solo quando succede qualcosa:
+è una **macchina a stati**.
 
 ## Prima di iniziare
 
-- Hai completato l'[esempio 02](02-stato-e-ruoli.md) e funziona.
+Hai finito l'[esempio 02](02-stato-e-ruoli.md) e funziona.
 
-## Perché serve
-
-`Harvesters` decide tutto da capo a ogni tick, guardando solo dove si trova il creep. Per un
-bot semplice va bene, ma ha dei limiti:
-
-- a ogni tick sceglie di nuovo la source più vicina: non puoi, per esempio, mandare due
-  worker a una source e due a un'altra;
-- ogni regola nuova deve ricostruire dalla posizione cosa stava facendo il creep, e le
-  condizioni diventano sempre più complicate.
-
-La soluzione classica è una **macchina a stati**: il creep è sempre in uno stato preciso (il
-suo **compito**), e passa da uno stato all'altro solo quando succede qualcosa.
+## Il piano
 
 | Compito | Cosa fa | Quando cambia |
 |---|---|---|
@@ -43,196 +33,9 @@ suo **compito**), e passa da uno stato all'altro solo quando succede qualcosa.
                           └─────── vuoto ─────────┘
 ```
 
-Il compito va nella memoria, perché deve durare da un tick all'altro.
-
 ---
 
-## Il codice, pezzo per pezzo
-
-### 1. Il compito nella memoria
-
-In `src/bot/state.rs` aggiungiamo un nuovo tipo, `Task`:
-
-```rust
-/// What a worker is doing.
-/// The source is kept by id: snapshot indexes change from one tick to the next.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Task {
-    #[default]
-    Idle,
-    Harvest {
-        source_id: String,
-    },
-    Upgrade,
-}
-```
-
-`Task` è un `enum`, come `Role` nell'esempio 02, con una novità: una variante può **contenere dei
-dati**. `Harvest` contiene `source_id`, l'`id` della source scelta. Perché l'`id` e non la posizione
-nella lista? Perché le posizioni cambiano da un tick all'altro, mentre l'`id` di un oggetto non
-cambia mai. Il compito di default è `Idle`.
-
-Poi aggiungiamo il campo `task` a `CreepMem`, e aggiorniamo `new`:
-
-```rust
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CreepMem {
-    pub role: Role,
-    /// Added after the first version: `default` lets the state saved before load.
-    #[serde(default)]
-    pub task: Task,
-}
-
-impl CreepMem {
-    pub fn new(role: Role) -> Self {
-        Self {
-            role,
-            task: Task::default(),
-        }
-    }
-}
-```
-
-Il nuovo campo `task` ha bisogno di `#[serde(default)]` sopra. La memoria salvata dall'esempio 02 è
-così: `{"creeps":{"worker-1-0":{"role":"Worker"}}}`, senza `task`. Grazie a `#[serde(default)]` si
-carica lo stesso, e ogni creep riceve il compito di default, `Idle`. Senza, il caricamento
-fallirebbe: in console comparirebbe `BotState: segment 0 could not be loaded...` e il bot
-ripartirebbe con la memoria vuota. Ora `new` imposta anche il compito, e visto che è l'unico posto
-che costruisce una `CreepMem`, il codice di `Bookkeeping` e `Spawns` non cambia.
-
-### 2. Ritrovare una source dal suo id
-
-Inizia il system `Workers`, nel file nuovo `src/bot/workers.rs`:
-
-```rust
-let world = ctx.world;
-// source id -> index in this tick's snapshot
-let source_index: HashMap<&str, usize> = world
-    .sources
-    .iter()
-    .enumerate()
-    .map(|(i, s)| (s.id, i))
-    .collect();
-```
-
-La memoria contiene l'`id` della source, ma per dare un ordine il bot ha bisogno della sua posizione
-nella lista di questo tick (`Section::Sources.at(posizione)`). Così, all'inizio di ogni tick, il
-system scorre le source dello snapshot e costruisce un dizionario dall'`id` alla posizione. Poi
-`source_index.get("5bbc...")` dà la posizione della source con quell'`id`, oppure `None` se non è
-nello snapshot di questo tick, per esempio perché la sua stanza non è più visibile.
-
-### 3. Scegliere i worker
-
-```rust
-for (i, c) in world.creeps.iter().enumerate() {
-    let me = Section::Creeps.at(i);
-    if c.spawning || ctx.out.is_busy(&me) {
-        continue;
-    }
-    let Some(mem) = ctx.state.creeps.get_mut(c.name) else {
-        continue;
-    };
-    if mem.role != Role::Worker {
-        continue;
-    }
-    // ... points 4 and 5
-}
-```
-
-Il ciclo salta i creep che stanno nascendo, quelli senza memoria e quelli che non sono worker. Salta
-anche i creep a cui un system precedente ha già dato un ordine (`ctx.out.is_busy`): per ora nessuno
-lo fa, ma nell'esempio 04 servirà. `get_mut` dà la memoria del creep in una forma che si può
-modificare (`get` serve solo per leggerla), perché il punto successivo aggiorna il suo compito.
-
-### 4. Aggiornare il compito
-
-```rust
-// 1. update the task
-let empty = c.energy_used == 0;
-let full = c.energy_free == 0;
-mem.task = match &mem.task {
-    Task::Harvest { .. } if full => Task::Upgrade,
-    Task::Idle | Task::Upgrade if empty => match closest(c.pos, &world.sources) {
-        Some(s) => Task::Harvest {
-            source_id: world.sources[s].id.to_owned(),
-        },
-        None => Task::Idle,
-    },
-    Task::Idle => Task::Upgrade,
-    task => task.clone(),
-};
-```
-
-Qui il creep passa da uno stato all'altro, come nella tabella all'inizio. Un creep che sta
-raccogliendo ed è pieno va a potenziare. Un creep inattivo o che sta potenziando, se è vuoto,
-sceglie la source più vicina e va a raccogliere lì, ricordandone l'`id` (`to_owned()` lo copia in
-una `String` per la memoria); se nella stanza non ci sono source, resta `Idle`. Un creep inattivo
-che non è vuoto ha energia, quindi va a potenziare. In tutti gli altri casi il compito resta lo
-stesso. Il risultato viene salvato nella memoria.
-
-Rust controlla i rami del `match` (le righe con `=>`) dall'alto verso il basso, e usa il primo che
-corrisponde. `|` vuol dire "oppure", un `if` dopo il caso aggiunge una condizione, `{ .. }` vuol
-dire "qualunque cosa contenga", e un nome semplice come `task` va bene per qualunque valore: è
-l'ultimo ramo, "tutti gli altri casi".
-
-### 5. Agire secondo il compito
-
-```rust
-// 2. act on it
-match &mem.task {
-    Task::Idle => {}
-    Task::Harvest { source_id } => match source_index.get(source_id.as_str()) {
-        Some(&s) if c.pos.is_near_to(&world.sources[s].pos) => {
-            ctx.out.push(creep::harvest(me, Section::Sources.at(s)));
-        }
-        Some(&s) => {
-            let opts = [MoveToOpt::Range(1)];
-            ctx.out
-                .push(creep::move_to(me, Section::Sources.at(s), &opts));
-        }
-        // the source is not visible anymore: choose again next tick
-        None => mem.task = Task::Idle,
-    },
-    Task::Upgrade => {
-        if let Some(k) = closest(c.pos, &world.controllers) {
-            if c.pos.in_range_to(&world.controllers[k].pos, 3) {
-                ctx.out
-                    .push(creep::upgrade_controller(me, Section::Controllers.at(k)));
-            } else {
-                let opts = [MoveToOpt::Range(3)];
-                ctx.out
-                    .push(creep::move_to(me, Section::Controllers.at(k), &opts));
-            }
-        }
-    }
-}
-```
-
-Ora il creep fa quello che dice il suo compito. Un creep `Idle` non fa niente. Un creep che
-raccoglie cerca la sua source nel dizionario del punto 2: se le è accanto, raccoglie; se è lontano,
-ci cammina. Se la source non è nello snapshot di questo tick (la sua stanza non è più visibile), il
-compito torna `Idle`, e al tick dopo il creep sceglie un'altra source. Un creep che potenzia fa
-quello che faceva nell'esempio 01.
-
-### 6. I test
-
-Sono nel file completo, più sotto. Il primo è il più interessante:
-`a_worker_keeps_its_source_when_the_snapshot_order_changes`.
-
-- Tick 1: le source sono in ordine `[near, far]`. Il worker è vuoto e sceglie `near`, la più
-  vicina. Il test controlla che nella memoria ci sia `Harvest { source_id: "near" }`.
-- Tick 2: JS manda le source in ordine inverso, `[far, near]`. Ora `near` è in posizione 1.
-  Il test controlla che l'ordine sia "raccogli dalla source in posizione 1": il worker ha
-  ritrovato la sua source grazie all'`id`, anche se la posizione è cambiata.
-
-Il secondo test, `a_full_worker_goes_upgrading`, parte da un worker pieno che sta raccogliendo
-e controlla che passi a `Upgrade` e dia l'ordine `upgrade_controller`.
-
----
-
-## Mettilo nel progetto
-
-### Passo 1: la memoria
+## Passo 1: il compito nella memoria
 
 Sostituisci tutto il contenuto di `src/bot/state.rs` con questo:
 
@@ -306,7 +109,17 @@ pub enum Task {
 }
 ```
 
-### Passo 2: il system Workers
+Rispetto all'esempio 02 ci sono due cose nuove. `Task` è il compito: un `enum`, come `Role`, ma la
+variante `Harvest` contiene un dato, `source_id`, l'`id` della source scelta. Si ricorda l'`id` e
+non la posizione nella lista, perché le posizioni cambiano da un tick all'altro, mentre l'`id` di
+un oggetto non cambia mai.
+
+Poi `CreepMem` ha il campo `task`, con `#[serde(default)]` sopra. La memoria salvata dall'esempio
+02 non ha `task`: grazie a `#[serde(default)]` si carica lo stesso, e ogni creep riceve il compito
+di default, `Idle`. `new` ora imposta anche il compito, e visto che è l'unico posto che costruisce
+una `CreepMem`, `Bookkeeping` e `Spawns` non cambiano.
+
+## Passo 2: il system Workers
 
 Crea `src/bot/workers.rs`:
 
@@ -488,7 +301,27 @@ mod tests {
 }
 ```
 
-### Passo 3: Workers al posto di Harvesters
+All'inizio di ogni tick, `Workers` costruisce `source_index`, un dizionario dall'`id` di ogni source
+alla sua posizione nella lista di questo tick: serve per dare gli ordini, che vogliono
+`Section::Sources.at(posizione)`. Poi, per ogni worker, fa due cose.
+
+Prima aggiorna il compito, come nella tabella del piano. Il `match` guarda i suoi rami dall'alto in
+basso e usa il primo che va bene: `|` vuol dire "oppure", un `if` dopo il caso aggiunge una
+condizione, e l'ultimo ramo, `task`, vale per tutti gli altri casi. Quando il creep va a
+raccogliere, sceglie la source più vicina e ne ricorda l'`id`.
+
+Poi agisce secondo il compito: raccoglie o cammina verso la sua source, ritrovata con
+`source_index`, oppure potenzia il controller come nell'esempio 01. Se la source non è nello
+snapshot di questo tick, perché la sua stanza non si vede più, il compito torna `Idle` e al tick
+dopo il creep ne sceglie un'altra.
+
+`ctx.out.is_busy(&me)` salta i creep a cui un system precedente ha già dato un ordine: per ora
+nessuno, ma nell'esempio 04 servirà.
+
+Il primo test fa due tick con le source in ordine diverso, e controlla che il worker ritrovi la
+sua grazie all'`id`. Il secondo controlla che un worker pieno passi a `Upgrade`.
+
+## Passo 3: Workers al posto di Harvesters
 
 Sostituisci tutto il contenuto di `src/bot/mod.rs` con questo:
 
@@ -510,36 +343,67 @@ pub const ALL: &[&dyn System] = &[
     &spawns::Spawns,
     &workers::Workers,
 ];
+
+// ---- The game's memory: leave it as it is (docs/reference.md).
+pub const STATE_SEGMENT: u8 = 0;
+pub const LOAD_MEMORY: bool = false;
+
+pub fn load_segments(_state: &BotState, _world: &World) -> Vec<u8> {
+    vec![]
+}
 ```
 
 Poi **cancella** il file `src/bot/harvesters.rs`: non serve più, e `mod.rs` non lo cita più.
 
-### Passo 4: prova e carica
+## Passo 4: prova con `cargo test`
 
-1. `cargo test`: devono passare i due test nuovi di `workers`. Alla fine `test result: ok.`
-2. `npm run deploy -- --server mmo` (o il tuo server).
-3. Nel gioco il comportamento sembra lo stesso dell'esempio 02. La differenza è nella
-   memoria: ogni worker ora ricorda il suo compito e la sua source.
+```powershell
+cargo test
+```
 
-### Vedere il compito di ogni worker
+Tra le righe ci sono i due test nuovi:
 
-Per controllare cosa ricorda ogni worker, nel punto 4, subito dopo `mem.task = match ... ;`,
-aggiungi:
+```text
+test bot::workers::tests::a_full_worker_goes_upgrading ... ok
+test bot::workers::tests::a_worker_keeps_its_source_when_the_snapshot_order_changes ... ok
+```
+
+e alla fine `test result: ok.` con `0 failed`.
+
+## Passo 5: carica e guarda
+
+```powershell
+npm run deploy -- --server mmo
+```
+
+(o il tuo server). Nel gioco il comportamento sembra lo stesso dell'esempio 02. In console non
+compare `BotState: segment 0 could not be loaded`: la memoria dell'esempio 02 si è caricata, grazie
+a `#[serde(default)]`. La differenza è nella memoria: ogni worker ora ricorda il suo compito e la
+sua source. Il passo dopo te la fa vedere.
+
+## Passo 6: guarda il compito di ogni worker
+
+In `src/bot/workers.rs`, subito dopo `mem.task = match ... ;`, cioè dopo la riga `};` che chiude
+quel `match`, aggiungi:
 
 ```rust
-if world.time.is_multiple_of(50) {
+if world.time.is_multiple_of(10) {
     log!("{}: {:?}", c.name, mem.task);
 }
 ```
 
-Ogni 50 tick la console mostra una riga per worker, per esempio:
+Ricarica il bot. Ogni 10 tick la console mostra una riga per worker, per esempio:
 
 ```text
 worker-1234-0: Harvest { source_id: "5bbcaa9a9099fc012e6313e8" }
 worker-1240-0: Upgrade
 ```
 
-`{:?}` stampa un valore nella forma di debug: per questo `Task` ha `Debug` nel `derive`.
+Guarda un worker che raccoglie: resta `Harvest`, con la stessa source, finché non è pieno, poi
+passa a `Upgrade`. `{:?}` stampa un valore nella forma di debug: per questo `Task` ha `Debug` nel
+`derive`.
+
+Quando hai visto abbastanza, togli queste tre righe: con molti worker riempiono la console.
 
 ---
 
@@ -550,17 +414,19 @@ worker-1240-0: Upgrade
 | `cargo test`: `missing field task in initializer of CreepMem` | da qualche parte una `CreepMem` è costruita con `CreepMem { role }` | usa `CreepMem::new(role)` |
 | `cargo test`: `file not found for module harvesters` | hai cancellato `harvesters.rs` ma `mod.rs` è ancora quello vecchio | sostituisci `mod.rs` con quello del passo 3 |
 | in console, dopo il caricamento: `BotState: segment 0 could not be loaded...` | manca `#[serde(default)]` sopra `task`, e la memoria vecchia non si carica | aggiungilo. La memoria è già ripartita vuota, ma Bookkeeping ricostruisce i ruoli dai nomi |
-| un worker resta fermo | è `Idle`: nella sua stanza non ci sono source, oppure ha energia ma non c'è un controller tuo | controlla con il `log!` qui sopra |
+| un worker resta fermo | è `Idle`: nella sua stanza non ci sono source, oppure ha energia ma non c'è un controller tuo | controlla con il `log!` del passo 6 |
 
 ## Riepilogo
 
-- Una macchina a stati: il creep ha un compito, e lo cambia solo quando succede qualcosa (pieno, vuoto, source sparita).
-- Nella memoria vanno gli `id`, mai le posizioni nelle liste. Per ritrovare un oggetto, si
-  cerca il suo `id` nello snapshot del tick (qui con il dizionario `source_index`).
-- Un campo nuovo nella memoria vuole `#[serde(default)]`, così la memoria salvata prima si carica ancora.
-- `match` sceglie il primo ramo che corrisponde; `|` unisce più casi, `if` aggiunge una
-  condizione, `{ .. }` ignora il contenuto di una variante.
-- Se l'oggetto non è nello snapshot, puoi anche indicarlo con `ObjRef::id(id)`: JS lo cerca
-  con `Game.getObjectById`.
+Ora ogni worker sa cosa sta facendo, e resta fedele alla sua source.
+
+- Una macchina a stati: il creep ha un compito, e lo cambia solo quando succede qualcosa (pieno,
+  vuoto, source sparita).
+- Nella memoria vanno gli `id`, mai le posizioni nelle liste. Per ritrovare un oggetto, si cerca il
+  suo `id` nello snapshot del tick, qui con il dizionario `source_index`.
+- Un campo nuovo nella memoria vuole `#[serde(default)]`, così la memoria salvata prima si carica
+  ancora.
+- `match` sceglie il primo ramo che va bene; `|` unisce più casi, `if` aggiunge una condizione,
+  `{ .. }` ignora il contenuto di una variante.
 
 Nel prossimo esempio il bot impara a difendersi: [04 · Difesa](04-difesa.md).

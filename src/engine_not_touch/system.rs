@@ -4,7 +4,10 @@ use std::collections::HashSet;
 
 use crate::{
     bot::state::BotState,
-    engine_not_touch::intent::{Intent, ObjRef},
+    engine_not_touch::{
+        intent::{Intent, ObjRef},
+        storage::{Memory, Segments, Storage},
+    },
     world::World,
 };
 
@@ -19,6 +22,12 @@ pub struct Ctx<'w, 'a> {
     pub world: &'w World<'a>,
     /// State kept across ticks and global resets.
     pub state: &'w mut BotState,
+    /// The memory segments loaded this tick, as JSON: `ctx.segments.get_mut(7)`.
+    /// You choose them in `load_segments` (src/bot/mod.rs).
+    pub segments: &'w mut Segments,
+    /// The game's `Memory`, as JSON: `ctx.memory.read()`, `ctx.memory.save(&value)`.
+    /// Reading needs `LOAD_MEMORY = true` (src/bot/mod.rs).
+    pub memory: &'w mut Memory,
     /// Intents for JS to run at the end of the tick.
     pub out: Intents,
 }
@@ -57,11 +66,29 @@ impl Intents {
     }
 }
 
-/// Runs `systems` in order and returns their intents.
+/// Runs `systems` in order and returns their intents. This is what tests call:
+/// no segment is loaded and `Memory` is empty. For those, use `run_with`.
 pub fn run(systems: &[&dyn System], world: &World, state: &mut BotState) -> Vec<Intent> {
+    run_with(systems, world, state, &mut Storage::default())
+}
+
+/// Like `run`, with segments and `Memory`. In a test:
+///
+/// ```ignore
+/// let mut storage = Storage::default().with_segment(7, r#"{"ticks":4}"#);
+/// let out = run_with(&[&MySystem], &world, &mut state, &mut storage);
+/// ```
+pub fn run_with(
+    systems: &[&dyn System],
+    world: &World,
+    state: &mut BotState,
+    storage: &mut Storage,
+) -> Vec<Intent> {
     let mut ctx = Ctx {
         world,
         state,
+        segments: &mut storage.segments,
+        memory: &mut storage.memory,
         out: Intents::default(),
     };
     for system in systems {
@@ -101,5 +128,28 @@ mod tests {
                 vec!["first".into()]
             )]
         );
+    }
+
+    struct CountTicks;
+
+    impl System for CountTicks {
+        fn run(&self, ctx: &mut Ctx) {
+            if let Some(seg) = ctx.segments.get_mut(7) {
+                let ticks: u32 = seg.read().unwrap_or_default();
+                seg.save(&(ticks + 1));
+            }
+        }
+    }
+
+    #[test]
+    fn systems_save_segments() {
+        let mut storage = Storage::default().with_segment(7, "41");
+        run_with(
+            &[&CountTicks],
+            &World::default(),
+            &mut BotState::default(),
+            &mut storage,
+        );
+        assert_eq!(storage.take_segment_saves(), vec![(7, "42".to_owned())]);
     }
 }

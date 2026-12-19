@@ -1,357 +1,38 @@
-# 02 · State and roles: remembering who each creep is
+# 02 · State and roles: remember who every creep is
 
 ## What you get
 
-At the end of this example:
+In this example we give the bot a memory. At the end:
 
 - the bot has two kinds of creeps, that is two **roles**: **workers**, which harvest and upgrade
   the controller as in example 01, and **defenders**, which fight;
 - the bot **remembers** the role of every creep from one tick to the next;
-- a new system, `Spawns`, decides what to make: 4 workers per room, and a defender when
-  enemies arrive; bodies are bigger when the room has more energy.
+- a new system, `Spawns`, decides what to create: 4 workers per room, and a defender when enemies
+  arrive. Bodies are bigger when the room has more energy.
 
-For now the defenders stand still: they learn to fight in example 04.
+For now defenders stand still: they fight in example 04.
+
+The snapshot remembers nothing: for every creep it gives name, position and energy, not "this is
+a defender", and at the end of the tick it is gone. What must last goes in `BotState`, in the file
+`src/bot/state.rs`: we save the role of every creep there, with its name as the key. We also write
+the role in the creep's name (`worker-1234-0`), so the bot can rebuild the memory if it is lost.
 
 ## Before you start
 
-- You have finished [example 01](01-first-bot.md) and it works.
-
-## The problem: the snapshot remembers nothing
-
-For every creep, `world.creeps` gives name, position and energy. It does not say "this is a
-defender", and at the end of the tick everything is forgotten.
-
-To remember things between ticks there is `BotState`, in the file `src/bot/state.rs`
-(see [00 · Basic concepts](00-concepts.md), "BotState: the memory"). We will store the role of
-every creep in it, using its name as the key.
-
-As an extra safety net, we also write the role in the creep's name: `worker-1234-0`,
-`defender-1300-0`. So, if the memory is lost, the bot can rebuild it by reading the names.
+You have finished [example 01](01-first-bot.md) and it works.
 
 ## The plan
 
 | Piece | File | What it does |
 |---|---|---|
 | the memory | `src/bot/state.rs` | for every creep name, remembers its role |
-| `Bookkeeping` | `src/bot/bookkeeping.rs` | keeps the memory tidy: removes dead creeps, adds the missing ones |
-| `Spawns` | `src/bot/spawns.rs` | decides which role to make and with which body |
-| `Harvesters`, changed | `src/bot/harvesters.rs` | no longer makes creeps (now `Spawns` does) and commands only the workers |
+| `Bookkeeping` | `src/bot/bookkeeping.rs` | keeps the memory in order: removes dead creeps, adds the missing ones |
+| `Spawns` | `src/bot/spawns.rs` | decides which role to create and with what body |
+| `Harvesters`, changed | `src/bot/harvesters.rs` | no longer creates creeps (`Spawns` does it now) and commands only workers |
 
 ---
 
-## The code, piece by piece
-
-### 1. The memory: `src/bot/state.rs`
-
-#### The `use` lines
-
-```rust
-use std::collections::HashMap;
-
-use serde::{Deserialize, Serialize};
-```
-
-`HashMap` comes from `std`, the standard library of Rust. `serde` is a library, already in the
-project, that turns the memory into JSON to save it in the memory segment, and back into Rust to
-load it.
-
-#### `BotState`
-
-```rust
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct BotState {
-    /// What each creep must remember, by creep name.
-    pub creeps: HashMap<String, CreepMem>,
-}
-```
-
-`BotState` is the whole memory of the bot. For now it holds only `creeps`, a `HashMap`: a dictionary
-that links a key to a value, here the name of every creep to what that creep must remember.
-`state.creeps.get("Bob")` finds Bob's memory. The keys are `String`, texts that the program owns and
-can keep: the memory must outlive the tick, while the names in `world` are `&str` borrowed from the
-snapshot, and they disappear at the end of it.
-
-The `derive` line gives the type some standard abilities: it can be printed, it has an empty value,
-and it can be turned into JSON and back. `#[serde(default)]` lets a memory saved by an older version
-of the bot load even when a field is missing: you will see it in example 03.
-
-#### `CreepMem`: the memory of a creep
-
-```rust
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CreepMem {
-    pub role: Role,
-}
-
-impl CreepMem {
-    pub fn new(role: Role) -> Self {
-        Self { role }
-    }
-}
-```
-
-For now a creep remembers only its role. `CreepMem::new(Role::Worker)` builds the memory of a new
-creep. Using `new` everywhere, instead of writing `CreepMem { role }` by hand, pays off in example
-03: when a field is added, only `new` changes. `Clone` in the `derive` lets you copy it with
-`.clone()`.
-
-#### `Role`: the roles
-
-```rust
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Role {
-    #[default]
-    Worker,
-    Defender,
-}
-```
-
-`Role` is an `enum`: a type whose value can be only one of the listed choices, here `Role::Worker`
-or `Role::Defender`. The `derive` lets a role be copied like a number, compared with `==` and used
-as a dictionary key, which `Spawns` needs; `#[default]` makes `Worker` the default role.
-
-#### The functions of `Role`
-
-```rust
-impl Role {
-    pub const ALL: [Role; 2] = [Role::Worker, Role::Defender];
-
-    /// Creep names start with it: "worker-1234-0".
-    pub fn prefix(self) -> &'static str {
-        match self {
-            Role::Worker => "worker",
-            Role::Defender => "defender",
-        }
-    }
-
-    /// The role written at the start of a creep name, if any.
-    pub fn from_name(name: &str) -> Option<Role> {
-        let prefix = name.split('-').next()?;
-        Role::ALL.into_iter().find(|r| r.prefix() == prefix)
-    }
-}
-```
-
-`ALL` lists every role. `prefix` gives the word that the names of that role's creeps start with:
-`match` picks the answer for each role, and if you add a role and forget it here, the code does not
-compile. `from_name` does the opposite: it takes the piece of the name before the first `-` and
-looks for the role with that prefix, so `"worker-1234-0"` gives `Some(Role::Worker)`, while a name
-like `"Bob"` gives `None`. The `?` leaves the function right away, with `None`, if the name is
-empty.
-
-### 2. Bookkeeping: keeping the memory tidy
-
-`Bookkeeping` must run **first**: so all the other systems find the memory of every creep
-already ready.
-
-```rust
-let world = ctx.world;
-let creeps = &mut ctx.state.creeps;
-```
-
-`creeps` is a shorter name for the memory dictionary, which this system changes (`&mut`).
-
-#### Removing dead creeps
-
-```rust
-// Dead creeps. A creep ordered last tick is already in the snapshot (spawning).
-let alive: HashSet<&str> = world.creeps.iter().map(|c| c.name).collect();
-creeps.retain(|name, _| alive.contains(name.as_str()));
-```
-
-First the bot builds `alive`, the set (`HashSet`) of the names of the creeps in the snapshot; then
-`retain` keeps in the memory only the names that are in that set. So the memory of a dead creep is
-deleted, and old names never pile up. A creep ordered at tick 100 is already in `world.creeps` at
-tick 101, with `spawning` true, so its memory is not deleted while it is being born. Like `HashMap`,
-`HashSet` comes from the standard library: at the top of the file there is
-`use std::collections::HashSet;`.
-
-#### Adding creeps without memory
-
-```rust
-// Creeps without memory: state lost after a VM restart, or a creep spawned by hand.
-// The name tells the role.
-for c in &world.creeps {
-    creeps
-        .entry(c.name.to_owned())
-        .or_insert_with(|| CreepMem::new(Role::from_name(c.name).unwrap_or_default()));
-}
-```
-
-Then every creep without memory gets one, with the role written in its name; if the name holds no
-known role, the creep becomes a `Worker`, the default role. Creeps that already have a memory are
-left as they are.
-
-When does a creep have no memory? The memory is saved every 10 ticks: if the bot restarts, it starts
-again from the last save, and the creeps born after it are not there. Or you made a creep by hand
-from the game interface.
-
-### 3. Spawns: what to make
-
-#### The constants
-
-```rust
-const WORKERS_PER_ROOM: usize = 4;
-const MAX_PARTS: usize = 50; // MAX_CREEP_SIZE
-```
-
-`MAX_PARTS` is the game limit: a creep has at most 50 parts.
-
-#### Counting creeps per room and role
-
-```rust
-// creeps per (room, role)
-let mut count: HashMap<(&str, Role), usize> = HashMap::new();
-for c in &world.creeps {
-    if let Some(m) = ctx.state.creeps.get(c.name) {
-        *count.entry((c.pos.room, m.role)).or_default() += 1;
-    }
-}
-```
-
-Before deciding, the bot counts the creeps of each role in every room. The key of the dictionary is
-a pair of values, a **tuple** (room, role): at the key `("W1N1", Role::Worker)` there is the number
-of workers in W1N1. Creeps without memory are not counted. `count` is declared with `let mut`
-because it changes (in Rust a variable cannot change otherwise), and
-`*count.entry(key).or_default() += 1` adds 1 to a counter, creating it at 0 the first time: just
-remember the pattern.
-
-#### Rooms under attack and energy already spent
-
-```rust
-let under_attack: HashSet<&str> = world.hostiles.iter().map(|h| h.pos.room).collect();
-// energy already spent this tick, per room: spawns in the same room share it
-let mut spent: HashMap<&str, u32> = HashMap::new();
-```
-
-`under_attack` is the set of the rooms with at least one enemy. `spent` will keep, for every room,
-the energy already used in this tick: all the spawns of a room share the same energy, and two spawns
-must not both spend it.
-
-#### For every spawn: which role is needed?
-
-```rust
-for (i, sp) in world.spawns.iter().enumerate() {
-    if sp.spawning {
-        continue;
-    }
-    let room = sp.pos.room;
-    let n = |role| count.get(&(room, role)).copied().unwrap_or(0);
-    let role = if under_attack.contains(room) && n(Role::Defender) == 0 {
-        Role::Defender
-    } else if n(Role::Worker) < WORKERS_PER_ROOM {
-        Role::Worker
-    } else {
-        continue;
-    };
-    // ... next pieces
-}
-```
-
-Every spawn that is not already busy decides what its room needs. If there are enemies in the room
-and no defender, it makes a defender; otherwise, if there are fewer than 4 workers, a worker;
-otherwise nothing, and `continue` moves on to the next spawn. `n` is a small closure that counts the
-creeps of a role in the spawn's room (0 if there are none), and the `if` gives its result straight
-to `role`: in Rust an `if` can have a value.
-
-#### How much energy to use
-
-```rust
-let available = sp
-    .energy_available
-    .saturating_sub(spent.get(room).copied().unwrap_or(0));
-let body = body_for(role, available);
-if body.is_empty() {
-    continue; // not enough energy yet: try again next tick
-}
-```
-
-The energy the spawn can use is the room's energy minus what other spawns of the same room already
-spent in this tick; `saturating_sub` stops at 0 instead of going below zero. `body_for` builds the
-biggest body that this energy pays for. If the body is empty, there is not even enough for the
-smallest one, and the spawn tries again next tick.
-
-#### Giving the order and remembering the role
-
-```rust
-let name = format!("{}-{}-{}", role.prefix(), world.time, i);
-ctx.out
-    .push(spawn::spawn_creep(Section::Spawns.at(i), &body, &name, &[]));
-ctx.state.creeps.insert(name, CreepMem::new(role));
-*count.entry((room, role)).or_default() += 1;
-*spent.entry(room).or_default() += body_cost(&body);
-```
-
-The name is made of role, tick and spawn position, for example `worker-1234-0`: it is unique,
-because every spawn makes at most one creep per tick. Together with the order, the bot saves the
-role in the memory right away, under the name of the new creep: the next tick the creep is in
-`world.creeps`, and Bookkeeping finds its memory ready. If instead the spawning fails, the creep
-never shows up and Bookkeeping deletes the entry. Last, the counts are updated, so the next spawns
-of the same room know there is one more creep and less energy.
-
-#### Building the body
-
-```rust
-/// The role's unit of parts, repeated as many times as `budget` pays for.
-pub fn body_for(role: Role, budget: u32) -> Vec<Part> {
-    let unit: &[Part] = match role {
-        Role::Worker => &[Part::Work, Part::Carry, Part::Move],
-        Role::Defender => &[Part::Attack, Part::Move],
-    };
-    let repeats = (budget / body_cost(unit)) as usize;
-    unit.repeat(repeats.min(MAX_PARTS / unit.len()))
-}
-```
-
-Every role has a **unit** of parts: the worker `[WORK, CARRY, MOVE]` (200 energy), the defender
-`[ATTACK, MOVE]` (130). `body_for` repeats the unit as many times as the energy pays for, without
-going past the 50 parts of the game. With 450 energy the worker gets 2 units, 6 parts, because a
-division between whole numbers drops the decimals (450 / 200 = 2); with a lot of energy it stops at
-16 units, 48 parts. The result is a `Vec<Part>`, a list whose length can change.
-
-> **Why not wait for a full room?** Many bots wait until spawns and extensions are full
-> (`energy_capacity`) to make bigger creeps. But in these examples no creep brings energy to
-> the extensions: energy comes only from the spawn's automatic refill, which stops at 300. With
-> 2 or more extensions the room would never be full, and `Spawns` would wait forever. That is
-> why here we use the energy there is.
-
-#### The tests of Spawns
-
-The tests are in the complete file, below. They check four things:
-
-- `body_grows_with_the_budget`: with 450 energy the worker has 6 parts; with a huge amount of
-  energy it stops at 48; with 150 nothing can be built;
-- `first_worker_uses_the_energy_there_is`: with no workers, with 300 energy out of 800, it
-  makes a 200 worker right away and saves its role in the memory;
-- `two_spawns_do_not_spend_the_same_energy`: two spawns in the same room with 300 energy
-  give only one order;
-- `hostiles_call_a_defender_first`: with an enemy in the room, the first creep is a defender.
-
-### 4. Harvesters commands only the workers
-
-Compared to example 01, `Harvesters` changes in two places:
-
-- it no longer makes creeps: the "Spawn" block and the constants `MAX_CREEPS` and `BODY` are gone;
-- right after the check on `c.spawning` it skips the creeps that are not workers:
-
-```rust
-if ctx.state.creeps.get(c.name).map(|m| m.role) != Some(Role::Worker) {
-    continue; // other roles have their own systems
-}
-```
-
-It reads the role of the creep from the memory and skips every creep that is not a worker: the
-defenders, which will have their own system, and the creeps without memory.
-
-The test changes too: the fake creep must have the `Worker` role in the memory, otherwise it
-would be skipped.
-
----
-
-## Put it in the project
-
-### Step 1: the memory
+## Step 1: the memory
 
 Replace all the content of `src/bot/state.rs` with this:
 
@@ -407,7 +88,22 @@ impl Role {
 }
 ```
 
-### Step 2: Bookkeeping
+`BotState` is the whole memory of the bot. For now it has only `creeps`, a `HashMap`: a
+dictionary that maps the name of every creep to its memory, a `CreepMem`. The keys are `String`,
+texts that stay after the end of the tick; the names in `world` instead are valid only for the
+tick. For now `CreepMem` remembers only the role, and it is always built with
+`CreepMem::new(role)`: in example 03 we add a field, and only `new` will change.
+
+`Role` is an `enum`: a type that can be only one of the listed choices, `Role::Worker` or
+`Role::Defender`. `prefix` gives the word that starts the names of the creeps of that role, and
+`from_name` does the opposite: from `"worker-1234-0"` it gets `Some(Role::Worker)`, from `"Bob"`
+it gets `None`.
+
+The `#[derive(...)]` lines give the types standard abilities. `Serialize` and `Deserialize` let
+the starter save the memory as JSON and read it back. `#[serde(default)]` lets a memory saved
+before you added a field load anyway: we use it in example 03.
+
+## Step 2: Bookkeeping
 
 Create `src/bot/bookkeeping.rs`:
 
@@ -442,10 +138,17 @@ impl System for Bookkeeping {
 }
 ```
 
-`CreepMem` and `Role` are your own types, in `src/bot/state.rs`. The prelude does not have
-them, so the file imports them from their file: `use crate::bot::state::{CreepMem, Role};`.
+`Bookkeeping` keeps the memory in order, and runs first: so the other systems find it ready.
+First it removes the memory of dead creeps: `retain` keeps only the names that are in the
+snapshot. A creep just ordered is already in the snapshot, with `spawning` true, so its memory
+stays. Then it gives a memory to every creep that has none, with the role written in its name, or
+`Worker` if the name has none. This happens after a restart, because the memory is saved every 10
+ticks, or with a creep created by hand.
 
-### Step 3: Spawns
+`CreepMem` and `Role` are your own types: the file takes them from `src/bot/state.rs` with
+`use crate::bot::state::{CreepMem, Role};`.
+
+## Step 3: Spawns
 
 Create `src/bot/spawns.rs`:
 
@@ -590,10 +293,24 @@ mod tests {
 }
 ```
 
-In the tests you find two new things: `assert!(condition)` fails if the condition is false, and
-`state.creeps["worker-77-0"]` reads from the dictionary the entry with that key.
+For every free spawn, `Spawns` picks the role its room needs: a defender if there are enemies and
+no defender, otherwise a worker if there are fewer than 4, otherwise nothing. To decide, it first
+counts the creeps of every room and role, in a dictionary whose key is the pair (room, role).
 
-### Step 4: Harvesters for workers only
+The body is built by `body_for`. It repeats the role's unit, `[WORK, CARRY, MOVE]` for the worker
+(200 energy) and `[ATTACK, MOVE]` for the defender (130), as many times as the room's energy can
+pay, up to the game's limit of 50 parts. It uses the energy there is now, without waiting for the
+room to be full: in these examples no creep fills the extensions. Spawns in the same room use the
+same energy, and `spent` keeps track of what was already spent in this tick.
+
+Together with the order, `Spawns` saves the role in the memory right away, under the new creep's
+name: role, tick and position of the spawn, for example `worker-1234-0`. The next tick the creep
+is in the snapshot, and Bookkeeping finds its memory already there.
+
+The four tests check the bodies, the first worker, two spawns in the same room and the defender
+when an enemy arrives. `assert!(condition)` fails if the condition is false.
+
+## Step 4: Harvesters for workers only
 
 Replace all the content of `src/bot/harvesters.rs` with this:
 
@@ -688,9 +405,12 @@ mod tests {
 }
 ```
 
-`"h".into()` turns the text `"h"` into a `String`, the type the dictionary wants as a key.
+Compared with example 01, `Harvesters` no longer creates creeps, because `Spawns` does it now,
+and it skips every creep that is not a worker: it reads its role from the memory with
+`ctx.state.creeps.get(c.name)`. The test changes too: the fake creep has the `Worker` role in the
+memory. `"h".into()` turns the text `"h"` into a `String`.
 
-### Step 5: the order of the systems
+## Step 5: the order of the systems
 
 Replace all the content of `src/bot/mod.rs` with this:
 
@@ -712,53 +432,79 @@ pub const ALL: &[&dyn System] = &[
     &spawns::Spawns,
     &harvesters::Harvesters,
 ];
+
+// ---- The game's memory: leave it as it is (docs/reference.md).
+pub const STATE_SEGMENT: u8 = 0;
+pub const LOAD_MEMORY: bool = false;
+
+pub fn load_segments(_state: &BotState, _world: &World) -> Vec<u8> {
+    vec![]
+}
 ```
 
-The order matters: `Bookkeeping` first, so the others find the memory already tidy.
+The order matters: `Bookkeeping` first, so the others find the memory already in order.
 
-### Step 6: test and upload
+## Step 6: test with `cargo test`
 
-1. `cargo test`: the new tests of `spawns` and `harvesters` must pass too
-   (`bookkeeping` has none). At the end `test result: ok.`
-2. `npm run deploy -- --server mmo` (or your server).
-3. In the game, the new creeps are called `worker-...`. The creeps of example 01 (`harvester-...`)
-   have no known role: Bookkeeping marks them as workers, because `Worker` is the default
-   role, so they keep working.
+```powershell
+cargo test
+```
+
+Among the lines there are the new tests (the order of the lines may change):
+
+```text
+test bot::harvesters::tests::empty_worker_harvests_the_closest_source ... ok
+test bot::spawns::tests::body_grows_with_the_budget ... ok
+test bot::spawns::tests::first_worker_uses_the_energy_there_is ... ok
+test bot::spawns::tests::hostiles_call_a_defender_first ... ok
+test bot::spawns::tests::two_spawns_do_not_spend_the_same_energy ... ok
+```
+
+and at the end `test result: ok.` with `0 failed`.
+
+## Step 7: upload and watch
+
+```powershell
+npm run deploy -- --server mmo
+```
+
+(or your server). In the game:
+
+- the new creeps are named `worker-` followed by the tick and a number, for example
+  `worker-1300-0`, until there are 4 workers in the room;
+- the creeps of example 01, `harvester-...`, keep working: their names have no role, so
+  Bookkeeping marks them as workers, the default role, and they count among the 4;
+- click a new worker: it has 3 parts, `WORK`, `CARRY` and `MOVE`. `Spawns` creates it as soon as
+  the room has 200 energy, and in these examples the energy comes only from the spawn, which
+  refills by itself. A bigger body comes when the room has more energy, for example with full
+  extensions.
 
 ---
-
-## Memory rules
-
-- **Stable keys.** In the memory use names or `id`s, never positions in the lists: those
-  change from one tick to the next.
-- **Every field with a default.** With `#[serde(default)]` the memory saved by an earlier
-  version of the bot still loads even after you add a field. You will see it in example 03.
-- **If the memory does not load** (for example you changed the type of a field), the console shows:
-
-  ```text
-  BotState: segment 0 could not be loaded, the bot starts with an empty state (...). Reason: ...
-  ```
-
-  The bot starts again with an empty memory, and Bookkeeping rebuilds the roles from the names.
-- **At most 100 KB.** If the memory is bigger it is not saved, and the console says so.
 
 ## If it does not work
 
 | What you see | What it means | What to do |
 |---|---|---|
 | `cargo test` says `unresolved import` or `cannot find` for `CreepMem` or `Role` | `src/bot/state.rs` was not replaced, or a piece is missing | copy step 1 again |
-| warnings (`warning`) like `unused import` or `constant MAX_CREEPS is never used` | a piece of example 01 is still in `harvesters.rs` | replace the whole file with the one of step 4 |
-| in the game, `harvester-...` creeps are still born | `harvesters.rs` is still the one of example 01, which makes creeps on its own | replace the whole file with the one of step 4 |
-| in the game, the creeps stand still | `Harvesters` does not see them as workers | check that `Bookkeeping` is in `ALL`, before the others |
-| `spawnCreep(...) returned ERR_NAME_EXISTS` | a creep with that name already exists | it only happens if you make creeps by hand with names like `worker-1234-0` |
+| warnings such as `unused import` or `constant MAX_CREEPS is never used` | a piece of example 01 is left in `harvesters.rs` | replace the whole file with the one of step 4 |
+| in the game `harvester-...` creeps are still born | `harvesters.rs` is still the one of example 01, which creates creeps on its own | replace the whole file with the one of step 4 |
+| in the game the creeps stand still | `Harvesters` does not recognize them as workers | check that `Bookkeeping` is in `ALL`, before the others |
+| `BotState: segment 0 could not be loaded...` | the saved memory no longer fits `BotState`, for example because you changed the type of a field | nothing: the bot restarts with an empty memory, and Bookkeeping rebuilds the roles from the names |
+| `spawnCreep(...) returned ERR_NAME_EXISTS` | a creep with that name already exists | it happens only if you create creeps by hand with names like `worker-1234-0` |
 
 ## Summary
 
-- What must last longer than a tick goes in `BotState`, with names or `id`s as keys.
+Now your bot remembers who every creep is, and decides by itself what to create.
+
+- What must last more than one tick goes in `BotState`, with names or `id`s as keys.
 - `HashMap` is a key → value dictionary; `HashSet` is a set without duplicates.
-- `enum` is a type that can be only one of a few choices; `match` chooses based on the value.
-- `#[derive(...)]` adds standard abilities to a type; `Serialize`/`Deserialize` are for saving it.
+- `enum` is a type that can be only one of a few choices; `match` picks based on the value.
+- `#[derive(...)]` adds standard abilities to a type; `Serialize` and `Deserialize` are needed to
+  save it.
 - The order in `ALL` matters: whoever prepares data for the others goes first.
 
-In the next example the worker also learns to remember what it is doing:
+The rules for the memory (stable keys, a default for every field, at most 100 KB) are in the
+[reference](../../reference.md#botstate-ctxstate).
+
+In the next example the worker learns to remember what it is doing too:
 [03 · State machine](03-state-machine.md).

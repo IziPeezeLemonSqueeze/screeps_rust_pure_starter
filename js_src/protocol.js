@@ -14,7 +14,7 @@
 
 // Argument tags of Rust intents. MUST match `tag` in src/engine_not_touch/intent.rs.
 // Fixed: a new action needs no new tag and no JS change.
-export const TAG = { UNDEFINED: 0, NUM: 1, BOOL: 2, STR: 3, SNAP: 4, ID: 5, PATH: 6, POS: 7, LIST: 8, MAP: 9 };
+export const TAG = { UNDEFINED: 0, NUM: 1, BOOL: 2, STR: 3, SNAP: 4, ID: 5, PATH: 6, POS: 7, LIST: 8, MAP: 9, NULL: 10 };
 
 // ---- Helpers for collect()
 

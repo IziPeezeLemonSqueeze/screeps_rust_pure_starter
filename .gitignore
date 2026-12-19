@@ -43,3 +43,4 @@ nbproject
 # Config w/ secrets #
 #####################
 .screeps.yaml
+.claude

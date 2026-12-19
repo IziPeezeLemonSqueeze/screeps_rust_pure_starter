@@ -185,6 +185,8 @@ Inside a system you have `ctx`, the context of the tick, with three things:
 | `ctx.state` | the bot's memory | **remembering** things from one tick to the next |
 | `ctx.out` | the intent queue | **acting**: giving orders |
 
+There are also `ctx.segments` and `ctx.memory`, the game's memory: example 06 shows them.
+
 ### BotState: the memory
 
 The snapshot is lost at the end of every tick. What the bot must remember (for example
@@ -195,6 +197,7 @@ The snapshot is lost at the end of every tick. What the bot must remember (for e
 - Every 10 ticks the starter saves `BotState` in a **memory segment**, a game memory area of
   100 KB at most. After a restart it loads it back from there.
 - It is not the JavaScript `Memory` that many bots use: it is a memory that belongs to Rust only.
+  `Memory` is there too, if you want it: example 06 shows it.
 
 ### The three things, together
 
@@ -219,7 +222,7 @@ for (i, c) in ctx.world.creeps.iter().enumerate() {
 | File | What you write there | When |
 |---|---|---|
 | `src/bot/*.rs` | your systems | always |
-| `src/bot/mod.rs` | the `ALL` list of systems | when you add or remove a system |
+| `src/bot/mod.rs` | the `ALL` list of systems, and at the bottom the settings of the game's memory | when you add or remove a system; the settings in example 06 |
 | `src/bot/state.rs` | the bot's memory | when the bot must remember something |
 | `js_src/protocol.js`, `src/world/objects.rs` | the data in the snapshot | only to turn on data that is off (example 05) |
 
@@ -287,7 +290,8 @@ When an order fails, the game returns an error code. JS writes it with its name:
 If there are too many messages about failed orders, you can turn them off: in
 `js_src/bridge.js` change `LOG_FAILED_INTENTS = true` to `false`. Code errors are still shown.
 
-Every kind of error is explained in [Errors and diagnostics](../../reference.md#errors-and-diagnostics).
+Every kind of error is explained in
+[Errors and diagnostics](../../reference.md#errors-and-diagnostics).
 
 ---
 

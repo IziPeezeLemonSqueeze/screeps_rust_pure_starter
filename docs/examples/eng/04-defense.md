@@ -2,20 +2,17 @@
 
 ## What you get
 
-At the end of this example, when an enemy enters the room:
+In this example the bot learns to defend itself. At the end, when an enemy enters the room:
 
 - every **tower** with enough energy shoots it. If there is more than one enemy, it picks the one
   with the fewest hit points: so it takes them out one at a time;
-- the **defenders** (the role made by `Spawns` in example 02) chase the closest enemy and
+- the **defenders**, the role that `Spawns` creates since example 02, chase the closest enemy and
   attack it.
-
-You will also learn how to decide **who goes first** when several systems want to give orders
-to the same creep.
 
 ## Before you start
 
 - You have finished [example 03](03-state-machine.md) and it works.
-- Towers need a level 3 room (RCL 3) with at least one tower built. Without towers that system
+- Towers need a room of level 3 (RCL 3) with at least one tower built. Without towers that system
   simply does nothing.
 
 ## The plan
@@ -23,117 +20,11 @@ to the same creep.
 | Piece | File | What it does |
 |---|---|---|
 | `Towers` | `src/bot/towers.rs` | for every tower: finds the weakest enemy in its room and shoots it |
-| `Defenders` | `src/bot/defenders.rs` | for every defender: finds the closest enemy; if it is next to it, attacks it, otherwise walks to it |
+| `Defenders` | `src/bot/defenders.rs` | for every defender: finds the closest enemy; if it is next to it, attacks it, otherwise reaches it |
 
 ---
 
-## The code, piece by piece
-
-### 1. Towers
-
-```rust
-const TOWER_ENERGY_COST: u32 = 10;
-```
-
-Every tower action costs 10 energy: with less than 10 the tower cannot shoot.
-
-```rust
-let world = ctx.world;
-for (i, t) in world.towers.iter().enumerate() {
-    if t.energy < TOWER_ENERGY_COST {
-        continue;
-    }
-    let weakest = world
-        .hostiles
-        .iter()
-        .enumerate()
-        .filter(|(_, h)| h.pos.room == t.pos.room)
-        .min_by_key(|(_, h)| h.hits);
-    if let Some((h, _)) = weakest {
-        ctx.out.push(tower::attack(
-            Section::Towers.at(i),
-            Section::Hostiles.at(h),
-        ));
-    }
-}
-```
-
-Every tower with at least 10 energy looks at the enemies in its own room and picks the one with the
-fewest hit points. The chain of steps on the list of enemies does exactly this: it keeps the
-position of every enemy (the order needs it), leaves out those in other rooms, and takes the one
-with the lowest `hits`. If there is one, the tower shoots it: in the game it is
-`tower.attack(target)`, and a tower hits anywhere in the room, harder at close range.
-
-Why the weakest? A wounded enemy that is still alive still fights: focusing the shots on one at a
-time gets rid of the enemies sooner.
-
-### 2. Defenders
-
-```rust
-let world = ctx.world;
-for (i, c) in world.creeps.iter().enumerate() {
-    let me = Section::Creeps.at(i);
-    let is_defender = ctx.state.creeps.get(c.name).map(|m| m.role) == Some(Role::Defender);
-    if !is_defender || c.spawning || ctx.out.is_busy(&me) {
-        continue;
-    }
-    let Some(h) = closest(c.pos, &world.hostiles) else {
-        continue;
-    };
-    if c.pos.is_near_to(&world.hostiles[h].pos) {
-        ctx.out.push(creep::attack(me, Section::Hostiles.at(h)));
-    } else {
-        let opts = [MoveToOpt::Range(1)];
-        ctx.out
-            .push(creep::move_to(me, Section::Hostiles.at(h), &opts));
-    }
-}
-```
-
-Every defender (the role that `Spawns` saves in the memory) that is not being born and has no order
-yet looks for the closest enemy in its room; if there is none, it stands still. If the enemy is next
-to it, it attacks with `creep::attack`, the melee attack: every `ATTACK` part does 30 damage per
-tick. Otherwise it walks to the enemy and stops at distance 1; enemies move, so the path is computed
-again every tick.
-
-### 3. The tests
-
-They are in the complete files, below. `shoots_the_weakest_hostile_in_its_room` puts a tower in W1N1
-and three enemies: a strong one (1000 hit points) and a weak one (200) in its room, and a very weak
-one (10) in another room. The tower must shoot the weak one in its room, at position 2, and ignore
-the other room. `moves_then_attacks` checks that a defender far from the enemy gets `move_to`, and
-that one next to it gets `attack`.
-
----
-
-## Who goes first
-
-Now there are several systems that can give orders to creeps. There are two rules.
-
-**1. Systems run in the order of `ALL`, and JS runs the orders in the same order.**
-A system that comes first puts its orders earlier in the queue.
-
-**2. `ctx.out.is_busy(&creep)` says whether an earlier system has already given an order to that creep.**
-`Workers` and `Defenders` check it at the start, and skip the creeps that are already busy.
-
-For example, if one day you add a `Flee` system that moves wounded creeps away, put it in `ALL`
-**before** `Workers` and `Defenders`: the creeps that run away will already have an order,
-`is_busy` will be true, and the other systems will not send them to work or to fight.
-
-A detail about `is_busy`: it compares the **way** you pointed at the object, not the game
-object. `Section::Creeps.at(0)` and `ObjRef::creep("Bob")` are different for `is_busy`, even if
-they point at the same creep. Always use the same way: in these examples `Section::Creeps.at(i)`.
-
-In the game, some actions of the same creep in the same tick exclude each other (for example
-`attack` and `rangedAttack`), while others can be combined (`move` together with an action). The
-rules are in the [official documentation](https://docs.screeps.com/simultaneous-actions.html).
-The starter does not check them: if you give two incompatible orders, the game runs only one.
-
----
-
-## Put it in the project
-
-### Step 1: Towers
+## Step 1: Towers
 
 Create `src/bot/towers.rs`:
 
@@ -213,7 +104,17 @@ mod tests {
 }
 ```
 
-### Step 2: Defenders
+Every action of a tower costs 10 energy, so a tower with less than 10 does nothing. The others
+look at the enemies in their room and pick the one with the fewest hit points (`hits`): the chain
+`.iter().enumerate().filter(...).min_by_key(...)` keeps the position of every enemy, leaves out
+those of other rooms and takes the weakest. Then the tower shoots it with `tower::attack`: a tower
+hits anywhere in the room, harder up close. Focusing the shots on one enemy at a time takes it out
+sooner.
+
+The test places a tower and three enemies: a strong one and a weak one in its room, and a very
+weak one in another room. The tower must shoot the weak one in its room.
+
+## Step 2: Defenders
 
 Create `src/bot/defenders.rs`:
 
@@ -296,7 +197,14 @@ mod tests {
 }
 ```
 
-### Step 3: the order of the systems
+Every defender that is not being born and has no order yet looks for the closest enemy in its
+room; if there is none, it stays still. If the enemy is next to it, it attacks with
+`creep::attack`, the melee attack; otherwise it walks toward it and stops at range 1. Enemies
+move, so the path is computed again every tick.
+
+The test checks that a defender far from the enemy gets `move_to`, and one next to it `attack`.
+
+## Step 3: the order of the systems
 
 Replace all the content of `src/bot/mod.rs` with this:
 
@@ -322,20 +230,50 @@ pub const ALL: &[&dyn System] = &[
     &defenders::Defenders,
     &workers::Workers,
 ];
+
+// ---- The game's memory: leave it as it is (docs/reference.md).
+pub const STATE_SEGMENT: u8 = 0;
+pub const LOAD_MEMORY: bool = false;
+
+pub fn load_segments(_state: &BotState, _world: &World) -> Vec<u8> {
+    vec![]
+}
 ```
 
-The `mod ...;` lines are in alphabetical order only out of habit: the order that matters is the one of `ALL`.
+Now more systems can give orders to the same creeps, and the order of `ALL` decides who comes
+first. Systems run in that order, and JS runs the orders in the same order. `Workers` and
+`Defenders` check `ctx.out.is_busy(&me)` and skip the creeps that an earlier system already
+commanded. So, if one day you add a system that makes wounded creeps flee, you only need to put
+it before them. The `mod ...;` lines, instead, are in alphabetical order just by habit.
 
-### Step 4: test and upload
+## Step 4: test with `cargo test`
 
-1. `cargo test`: the new tests of `towers` and `defenders` must pass. At the end `test result: ok.`
-2. `npm run deploy -- --server mmo` (or your server).
-3. In the game, when an enemy enters (for example an Invader):
-   - in the same tick the towers shoot;
-   - `Spawns` makes a defender (see example 02), which walks to the enemy as soon as it is born.
+```powershell
+cargo test
+```
 
-You do not need to wait for a real enemy to know whether the defense works: the tests of
-`cargo test` build fake enemies and check the orders of the towers and the defenders.
+Among the lines there are the new tests:
+
+```text
+test bot::defenders::tests::moves_then_attacks ... ok
+test bot::towers::tests::shoots_the_weakest_hostile_in_its_room ... ok
+```
+
+and at the end `test result: ok.` with `0 failed`.
+
+## Step 5: upload and wait for an enemy
+
+```powershell
+npm run deploy -- --server mmo
+```
+
+(or your server). In the game, when an enemy enters, for example an Invader:
+
+- in the same tick the towers shoot;
+- `Spawns` creates a defender, which goes toward the enemy as soon as it is born and attacks it.
+
+Enemies do not come on command. To know right now that the defense works there are the tests of
+step 4: they build fake enemies and check the orders of the towers and the defenders.
 
 ---
 
@@ -343,19 +281,23 @@ You do not need to wait for a real enemy to know whether the defense works: the 
 
 | What you see | What it means | What to do |
 |---|---|---|
-| the towers do not shoot | the tower has less than 10 energy, or the enemy is in another room | in these examples no creep brings energy to the towers: fill them by hand, or add a role that does it |
-| `attack(...) returned ERR_NOT_IN_RANGE` | the defender attacked from too far away | check the `is_near_to` condition |
+| the towers do not shoot | the tower has less than 10 energy, or the enemy is in another room | in these examples no creep carries energy to the towers: fill them by hand, or add a role that does it |
+| `attack(...) returned ERR_NOT_IN_RANGE` | the defender attacked from too far | check the `is_near_to` condition |
 | `attack(...) returned ERR_NO_BODYPART` | the creep has no `ATTACK` parts | check `body_for` in `spawns.rs` |
-| the defender does not move | it is not registered as a defender in the memory, or the enemy is in another room | print the role with `log!`, as in example 03 |
+| the defender does not move | it is not registered as a defender in the memory, or the enemy is in another room | print the role with `log!`, as in step 6 of example 03 |
 
 ## Summary
 
-- Chains like `.iter().enumerate().filter(...).min_by_key(...)` find "the best one" of a list,
+Now your bot defends itself: the towers shoot and the defenders attack.
+
+- Chains like `.iter().enumerate().filter(...).min_by_key(...)` find "the best" of a list, while
   keeping its position too.
 - The order of `ALL` is the priority: whoever comes first puts its orders first.
-- `is_busy` lets a system leave alone the creeps that an earlier system has already commanded.
-- Always use the same way to point at the same kind of object (`Section::Creeps.at(i)`),
-  otherwise `is_busy` does not recognize the creep.
+- `is_busy` lets a system leave alone the creeps that an earlier system already commanded.
 
-In the next example you learn to bring more data from the game to Rust:
+`is_busy` compares the way you pointed at the creep: always use `Section::Creeps.at(i)`. The
+details, and what happens with two conflicting orders to the same creep, are in the
+[known limits](../../reference.md#known-limits).
+
+In the next example we bring more data from the game to Rust:
 [05 · Turning on game data](05-turn-on-game-data.md).

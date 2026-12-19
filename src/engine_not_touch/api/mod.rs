@@ -17,7 +17,10 @@
 //!
 //! Not here, on purpose:
 //! - methods that only read (`find`, `look*`, `PathFinder`, `Game.map`...): the snapshot is how Rust reads;
-//! - `Memory`, `RawMemory`, `InterShardMemory`: the state lives in `BotState`;
+//! - `Memory` and the memory segments: read and save them with `ctx.memory` and `ctx.segments`,
+//!   choose the segments to load in `load_segments` (src/bot/mod.rs). `raw_memory` has only the
+//!   actions for public segments;
+//! - `InterShardMemory`: not supported;
 //! - `Game.cpu.halt`: the bridge uses it to restart after a Rust panic;
 //! - `StructureSpawn.createCreep`: deprecated, use `spawn::spawn_creep`;
 //! - `RoomPosition.createConstructionSite` / `createFlag`: same calls as `room::create_construction_site`
@@ -31,6 +34,7 @@ pub mod creep;
 pub mod flag;
 pub mod game;
 pub mod power_creep;
+pub mod raw_memory;
 pub mod room;
 mod structures;
 pub mod visual;

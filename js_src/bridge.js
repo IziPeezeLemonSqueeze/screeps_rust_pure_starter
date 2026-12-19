@@ -222,6 +222,7 @@ export function applyIntents(out, strings, snap) {
         const tag = next();
         switch (tag) {
             case TAG.UNDEFINED: return undefined;
+            case TAG.NULL: return null;
             case TAG.NUM:
                 f64Words[0] = next();
                 f64Words[1] = next();

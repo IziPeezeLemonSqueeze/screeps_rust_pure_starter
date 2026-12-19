@@ -37,6 +37,7 @@ function callWasm(fn) {
 // One tick: snapshot -> Rust -> intents. Rust never calls back into JS.
 function runTick() {
     if (!persistence.boot(bot, callWasm)) return;
+    persistence.sendToRust(bot, callWasm); // segments and Memory that changed
 
     const snap = buildSnapshot();
     const out = callWasm(() => bot.tick(snap.buf, snap.strings.join("\0")));
@@ -44,6 +45,7 @@ function runTick() {
     const log = callWasm(() => bot.takeLog()); // lines written with log! in Rust
     if (log) console.log(log);
 
+    persistence.writeFromRust(bot, callWasm); // before the intents: see persistence.js
     const { count, problems } = applyIntents(out, outStrings, snap);
     if (problems.length > 0) {
         const shown = problems.slice(0, MAX_PROBLEMS_SHOWN);
