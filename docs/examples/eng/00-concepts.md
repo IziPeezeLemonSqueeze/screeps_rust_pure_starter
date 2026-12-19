@@ -176,6 +176,8 @@ example "make the workers work", "create the missing creeps", "make the towers s
 - Each system lives in its own file inside `src/bot/`.
 - To make it run, add it to the `ALL` list in `src/bot/mod.rs`.
 - Systems run in the order of `ALL`, one after the other.
+- If you want, `systems`, also in `src/bot/mod.rs`, picks every tick which systems of `ALL` run:
+  for example defense only when there are enemies (example 04).
 
 Inside a system you have `ctx`, the context of the tick, with three things:
 
@@ -222,7 +224,7 @@ for (i, c) in ctx.world.creeps.iter().enumerate() {
 | File | What you write there | When |
 |---|---|---|
 | `src/bot/*.rs` | your systems | always |
-| `src/bot/mod.rs` | the `ALL` list of systems, and at the bottom the settings of the game's memory | when you add or remove a system; the settings in example 06 |
+| `src/bot/mod.rs` | the `ALL` list of systems, `systems` that picks which ones run, and at the bottom the settings of the game's memory | when you add or remove a system; `systems` in example 04, the settings in example 06 |
 | `src/bot/state.rs` | the bot's memory | when the bot must remember something |
 | `js_src/protocol.js`, `src/world/objects.rs` | the data in the snapshot | only to turn on data that is off (example 05) |
 

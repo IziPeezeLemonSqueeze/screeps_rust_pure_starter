@@ -3,7 +3,7 @@
 //!
 //! - `wasm`: the functions JS calls every tick.
 //! - `protocol`: reads the snapshot into `World` and writes the intents.
-//! - `system`: `System`, `Ctx` and the loop that runs `ALL`.
+//! - `system`: `System`, `Ctx` and the loop that runs the systems of the tick.
 //! - `storage`: memory segments and `Memory` (`ctx.segments`, `ctx.memory`).
 //! - `intent`: `Intent` and `ObjRef`, the orders for JS.
 //! - `api`: one function for every action of the game.

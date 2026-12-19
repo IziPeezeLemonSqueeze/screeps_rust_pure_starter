@@ -149,6 +149,20 @@ pub const ALL: &[&dyn System] = &[
     &statistics::Statistics,
 ];
 
+/// The systems to run this tick: without enemies, Towers and Defenders would do nothing.
+pub fn systems(_state: &BotState, world: &World) -> Vec<&'static dyn System> {
+    if world.hostiles.is_empty() {
+        return vec![
+            &bookkeeping::Bookkeeping,
+            &spawns::Spawns,
+            &workers::Workers,
+            &statistics::Statistics,
+        ];
+    }
+    log!("enemies in sight: {}", world.hostiles.len());
+    ALL.to_vec()
+}
+
 // ---- The game's memory: example 06 uses it.
 pub const STATE_SEGMENT: u8 = 0;
 pub const LOAD_MEMORY: bool = false;
@@ -158,10 +172,10 @@ pub fn load_segments(_state: &BotState, _world: &World) -> Vec<u8> {
 }
 ```
 
-Rispetto all'esempio 04 cambiano due cose: `Statistics` è in fondo ad `ALL`, e `load_segments`
-restituisce `vec![statistics::SEGMENT]`. È la lista dei segment che il gioco deve caricare: lo
-starter la chiede a ogni tick, e il gioco carica i segment per il tick dopo. Per questo, al primo
-tick, il system non trova il segment e non fa niente.
+Rispetto all'esempio 04 cambiano due cose: `Statistics` è in fondo ad `ALL` e alla lista senza
+nemici di `systems`, e `load_segments` restituisce `vec![statistics::SEGMENT]`. È la lista dei
+segment che il gioco deve caricare: lo starter la chiede a ogni tick, e il gioco carica i segment
+per il tick dopo. Per questo, al primo tick, il system non trova il segment e non fa niente.
 
 ### Passo 3: prova con `cargo test`
 
@@ -314,6 +328,21 @@ pub const ALL: &[&dyn System] = &[
     &messages::Messages,
 ];
 
+/// The systems to run this tick: without enemies, Towers and Defenders would do nothing.
+pub fn systems(_state: &BotState, world: &World) -> Vec<&'static dyn System> {
+    if world.hostiles.is_empty() {
+        return vec![
+            &bookkeeping::Bookkeeping,
+            &spawns::Spawns,
+            &workers::Workers,
+            &statistics::Statistics,
+            &messages::Messages,
+        ];
+    }
+    log!("enemies in sight: {}", world.hostiles.len());
+    ALL.to_vec()
+}
+
 // ---- The game's memory: example 06 uses it.
 pub const STATE_SEGMENT: u8 = 0;
 pub const LOAD_MEMORY: bool = true;
@@ -323,9 +352,9 @@ pub fn load_segments(_state: &BotState, _world: &World) -> Vec<u8> {
 }
 ```
 
-Rispetto al passo 2 cambiano due cose: `Messages` è in fondo ad `ALL`, e `LOAD_MEMORY` è `true`.
-Lo starter tiene `Memory` spenta finché non la accendi, perché leggerla costa CPU: da spenta,
-`ctx.memory.read()` dà sempre `None`.
+Rispetto al passo 2 cambiano due cose: `Messages` è in fondo ad `ALL` e alla lista senza nemici di
+`systems`, e `LOAD_MEMORY` è `true`. Lo starter tiene `Memory` spenta finché non la accendi, perché
+leggerla costa CPU: da spenta, `ctx.memory.read()` dà sempre `None`.
 
 ### Passo 8: prova e parla al bot
 
@@ -344,8 +373,8 @@ Lo starter tiene `Memory` spenta finché non la accendi, perché leggerla costa 
 
 | Cosa vedi | Cosa vuol dire | Cosa fare |
 |---|---|---|
-| `stats:` non compare mai | il segment 1 non viene caricato, oppure `Statistics` non gira | controlla che `mod.rs` sia quello del passo 2: `load_segments` deve restituire `vec![statistics::SEGMENT]`, e `Statistics` deve essere in `ALL` |
-| i creep non dicono niente, e `Memory.say` resta lì | il bot non legge `Memory`: `LOAD_MEMORY` è ancora `false`, oppure `Messages` non è in `ALL` | controlla che `mod.rs` sia quello del passo 7 |
+| `stats:` non compare mai | il segment 1 non viene caricato, oppure `Statistics` non gira | controlla che `mod.rs` sia quello del passo 2: `load_segments` deve restituire `vec![statistics::SEGMENT]`, e `Statistics` deve essere in `ALL` e nella lista senza nemici di `systems` |
+| i creep non dicono niente, e `Memory.say` resta lì | il bot non legge `Memory`: `LOAD_MEMORY` è ancora `false`, oppure `Messages` non è in `ALL` o nella lista senza nemici di `systems` | controlla che `mod.rs` sia quello del passo 7 |
 | la console risponde `ReferenceError: ciao is not defined` | hai scritto il testo senza virgolette | scrivi `Memory.say = "ciao"`, con le virgolette |
 | un creep non dice niente | sta nascendo | è normale: dirà il prossimo messaggio |
 

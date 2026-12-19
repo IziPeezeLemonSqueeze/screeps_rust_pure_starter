@@ -1,6 +1,6 @@
 //! The crate root: three folders.
 //!
-//! - `bot` (src/bot/): your bot. Its systems, `ALL` and `BotState`.
+//! - `bot` (src/bot/): your bot. Its systems, `ALL`, `systems` and `BotState`.
 //! - `world` (src/world/): the game data that Rust reads every tick.
 //! - `engine_not_touch` (src/engine_not_touch/): the machinery between JS and Rust.
 //!

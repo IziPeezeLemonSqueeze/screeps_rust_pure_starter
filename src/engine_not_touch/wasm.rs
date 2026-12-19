@@ -133,7 +133,8 @@ pub fn tick(snapshot: &[u32], strings: &str) -> Vec<u32> {
     let intents = STATE.with(|s| {
         STORAGE.with(|st| {
             let (state, storage) = (&mut *s.borrow_mut(), &mut *st.borrow_mut());
-            let intents = system::run_with(bot::ALL, &world, state, storage);
+            let systems = bot::systems(state, &world);
+            let intents = system::run_with(&systems, &world, state, storage);
             storage.set_to_load(bot::load_segments(state, &world));
             intents
         })

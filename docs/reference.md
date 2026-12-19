@@ -7,6 +7,7 @@ Versione italiana: [riferimento.md](riferimento.md).
 - [How a tick works](#how-a-tick-works)
 - [Project layout](#project-layout)
 - [Writing the bot](#writing-the-bot)
+  - [Choosing the systems: `systems`](#choosing-the-systems-systems)
   - [Reading: `ctx.world`](#reading-ctxworld)
   - [Turning on game data](#turning-on-game-data)
   - [Acting: the action functions](#acting-the-action-functions)
@@ -103,7 +104,7 @@ screeps_rust_pure_starter/
 └── src/
     ├── lib.rs              # the crate root: the three folders below, and `prelude`
     ├── bot/                # YOUR BOT
-    │   ├── mod.rs          # ALL: your systems (empty); the settings of the game's memory
+    │   ├── mod.rs          # ALL and systems: your systems; the settings of the game's memory
     │   └── state.rs        # BotState: kept across ticks and resets (empty)
     ├── world/              # this tick's data
     │   ├── mod.rs          # World, World::read, Cpu, Pos, Section, closest()
@@ -144,7 +145,8 @@ If you rename the crate, change together `name` in `Cargo.toml`, `name` in `pack
 
 ## Writing the bot
 
-A system is a struct that implements `System`, registered in `src/bot/mod.rs`:
+A system is a struct that implements `System`, in its own file in `src/bot/`, for example
+`src/bot/hello.rs`:
 
 ```rust
 use crate::prelude::*;
@@ -161,13 +163,54 @@ impl System for Hello {
 }
 ```
 
+In `src/bot/mod.rs` you register it with `mod hello;` at the top and an entry in `ALL`:
+
 ```rust
 pub const ALL: &[&dyn System] = &[&hello::Hello];
 ```
 
-Systems run in the order of `ALL`, every tick. `ctx` has five parts: `ctx.world` (read),
+Systems run in the order of `ALL`, every tick (you can choose them every tick with
+[`systems`](#choosing-the-systems-systems)). `ctx` has five parts: `ctx.world` (read),
 `ctx.out` (act) and, to remember, `ctx.state`, `ctx.segments` and `ctx.memory` (see
 [Memory](#memory)).
+
+### Choosing the systems: `systems`
+
+Every tick, before the systems, the engine calls `systems` in `src/bot/mod.rs` and runs the
+systems it returns, in that order. By default it returns all of `ALL`:
+
+```rust
+pub fn systems(_state: &BotState, _world: &World) -> Vec<&'static dyn System> {
+    ALL.to_vec()
+}
+```
+
+To choose the systems with some logic, change its body. For example, towers and defenders only
+when an enemy is in sight ([example 04](examples/eng/04-defense.md) does it step by step):
+
+```rust
+pub fn systems(_state: &BotState, world: &World) -> Vec<&'static dyn System> {
+    if world.hostiles.is_empty() {
+        return vec![
+            &bookkeeping::Bookkeeping,
+            &spawns::Spawns,
+            &workers::Workers,
+        ];
+    }
+    ALL.to_vec()
+}
+```
+
+- It reads `BotState` and the tick's snapshot, like `load_segments`. Not the segments or
+  `Memory`: if a choice depends on them, put it inside the system.
+- The list is decided before any system runs. A choice that depends on what a system does in the
+  same tick goes inside a system that comes after.
+- The order of the list is the priority, as in `ALL` (see `is_busy` in
+  [Known limits](#known-limits)).
+- A system that is not in the list does not run at all in that tick.
+- `ALL` stays the list of every system. A list written by hand inside `systems` must be kept in
+  line with `ALL`: a system added only to `ALL` does not run when that list is used.
+- Building the list every tick costs very little.
 
 ### Reading: `ctx.world`
 
@@ -805,7 +848,7 @@ the others.
   [game rules](https://docs.screeps.com/simultaneous-actions.html). Two incompatible intents on
   the same creep are both sent, and the game runs one of them.
 - **`is_busy` compares references as written.** It tells a later system that an earlier one has
-  already given an order to a creep, so the order of `ALL` works as a priority (see
+  already given an order to a creep, so the order of the systems works as a priority (see
   [example 04](examples/eng/04-defense.md)). It compares the way you pointed at the object:
   `Section::Creeps.at(0)` and `ObjRef::creep("Bob")` are different even if they are the same
   creep. Always use the same form, `Section::X.at(i)` for snapshot objects.

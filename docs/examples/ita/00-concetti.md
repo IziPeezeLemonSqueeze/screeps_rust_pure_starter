@@ -175,6 +175,8 @@ esempio "fai lavorare i worker", "crea i creep che mancano", "fai sparare le tor
 - Ogni system sta in un suo file dentro `src/bot/`.
 - Per farlo girare va aggiunto alla lista `ALL` in `src/bot/mod.rs`.
 - I system girano nell'ordine di `ALL`, uno dopo l'altro.
+- Se vuoi, `systems`, sempre in `src/bot/mod.rs`, sceglie a ogni tick quali system di `ALL` far
+  girare: per esempio la difesa solo quando ci sono nemici (esempio 04).
 
 Dentro un system hai `ctx`, il contesto del tick, con tre cose:
 
@@ -221,7 +223,7 @@ for (i, c) in ctx.world.creeps.iter().enumerate() {
 | File | Cosa ci scrivi | Quando |
 |---|---|---|
 | `src/bot/*.rs` | i tuoi system | sempre |
-| `src/bot/mod.rs` | la lista `ALL` dei system, e in fondo le impostazioni della memoria del gioco | quando aggiungi o togli un system; le impostazioni nell'esempio 06 |
+| `src/bot/mod.rs` | la lista `ALL` dei system, `systems` che sceglie quali girano, e in fondo le impostazioni della memoria del gioco | quando aggiungi o togli un system; `systems` nell'esempio 04, le impostazioni nell'esempio 06 |
 | `src/bot/state.rs` | la memoria del bot | quando il bot deve ricordare qualcosa |
 | `js_src/protocol.js`, `src/world/objects.rs` | i dati nello snapshot | solo per accendere dati spenti (esempio 05) |
 

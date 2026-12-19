@@ -436,6 +436,11 @@ pub const ALL: &[&dyn System] = &[
     &harvesters::Harvesters,
 ];
 
+/// The systems to run this tick: for now all of `ALL`.
+pub fn systems(_state: &BotState, _world: &World) -> Vec<&'static dyn System> {
+    ALL.to_vec()
+}
+
 // ---- The game's memory: leave it as it is (docs/reference.md).
 pub const STATE_SEGMENT: u8 = 0;
 pub const LOAD_MEMORY: bool = false;

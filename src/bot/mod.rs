@@ -8,6 +8,13 @@ use crate::prelude::*;
 /// Execution order for every tick. Earlier systems push their intents first.
 pub const ALL: &[&dyn System] = &[];
 
+/// The systems to run this tick, in order. The engine calls it every tick, before them.
+/// By default all of `ALL`. Change it to choose them with some logic, for example towers and
+/// defenders only when there are enemies (example 04).
+pub fn systems(_state: &BotState, _world: &World) -> Vec<&'static dyn System> {
+    ALL.to_vec()
+}
+
 // ---- The game's memory: docs/reference.md, "Memory segments" and "The game's Memory".
 
 /// The memory segment that holds `BotState`, from 0 to 99. It is always loaded, and it is not

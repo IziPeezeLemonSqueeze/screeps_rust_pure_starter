@@ -85,6 +85,8 @@ your own computer.
   and saved as your own Rust types, and you can read other players' public segments too.
 - **Generic intents.** A new action needs no JS change: an intent is "call this method on this
   object with these arguments".
+- **Systems chosen every tick.** `systems` in `src/bot/mod.rs` decides which systems run in each
+  tick, with your own logic: for example defense only when an enemy is in sight.
 
 ### Robust
 
@@ -189,7 +191,7 @@ watch it work in the game. Start from 00.
 | 01 | [The first bot](docs/examples/eng/01-first-bot.md) | [Il primo bot](docs/examples/ita/01-primo-bot.md) | creeps that harvest energy and upgrade the controller; `log!` and tests |
 | 02 | [State and roles](docs/examples/eng/02-state-and-roles.md) | [Stato e ruoli](docs/examples/ita/02-stato-e-ruoli.md) | a memory with `BotState`: workers and defenders, spawned with bodies and names |
 | 03 | [State machine](docs/examples/eng/03-state-machine.md) | [Macchina a stati](docs/examples/ita/03-macchina-a-stati.md) | workers that remember their task and their source, by id |
-| 04 | [Defense](docs/examples/eng/04-defense.md) | [Difesa](docs/examples/ita/04-difesa.md) | towers and defenders against enemies; the order and priority of systems |
+| 04 | [Defense](docs/examples/eng/04-defense.md) | [Difesa](docs/examples/ita/04-difesa.md) | towers and defenders against enemies; the order and priority of systems; defense that runs only when it is needed |
 | 05 | [Turning on game data](docs/examples/eng/05-turn-on-game-data.md) | [Accendere i dati del gioco](docs/examples/ita/05-accendere-i-dati-del-gioco.md) | a section of the snapshot and two of its fields: your construction sites, in the console |
 | 06 | [Memory: a segment and `Memory`](docs/examples/eng/06-memory.md) | [Memoria: un segment e `Memory`](docs/examples/ita/06-memoria.md) | statistics in a memory segment that survive an upload; a message from the game console through `Memory`; tests with `Storage` |
 
@@ -199,7 +201,8 @@ watch it work in the game. Start from 00.
 
 ```text
 src/bot/                your bot: one System per file, listed in ALL (mod.rs)
-                        mod.rs also has the settings of the game's memory
+                        mod.rs also has systems(), which picks them every tick,
+                        and the settings of the game's memory
 src/bot/state.rs        BotState: what your bot remembers
 src/world/              the data of this tick
   mod.rs                World, Section, Pos, closest

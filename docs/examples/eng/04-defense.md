@@ -7,7 +7,9 @@ In this example the bot learns to defend itself. At the end, when an enemy enter
 - every **tower** with enough energy shoots it. If there is more than one enemy, it picks the one
   with the fewest hit points: so it takes them out one at a time;
 - the **defenders**, the role that `Spawns` creates since example 02, chase the closest enemy and
-  attack it.
+  attack it;
+- without enemies, towers and defenders do not run at all: `systems`, in `src/bot/mod.rs`,
+  picks every tick which systems to run.
 
 ## Before you start
 
@@ -21,6 +23,7 @@ In this example the bot learns to defend itself. At the end, when an enemy enter
 |---|---|---|
 | `Towers` | `src/bot/towers.rs` | for every tower: finds the weakest enemy in its room and shoots it |
 | `Defenders` | `src/bot/defenders.rs` | for every defender: finds the closest enemy; if it is next to it, attacks it, otherwise reaches it |
+| `systems` | `src/bot/mod.rs` | runs towers and defenders only when an enemy is in sight |
 
 ---
 
@@ -231,6 +234,11 @@ pub const ALL: &[&dyn System] = &[
     &workers::Workers,
 ];
 
+/// The systems to run this tick: for now all of `ALL`.
+pub fn systems(_state: &BotState, _world: &World) -> Vec<&'static dyn System> {
+    ALL.to_vec()
+}
+
 // ---- The game's memory: leave it as it is (docs/reference.md).
 pub const STATE_SEGMENT: u8 = 0;
 pub const LOAD_MEMORY: bool = false;
@@ -245,6 +253,8 @@ first. Systems run in that order, and JS runs the orders in the same order. `Wor
 `Defenders` check `ctx.out.is_busy(&me)` and skip the creeps that an earlier system already
 commanded. So, if one day you add a system that makes wounded creeps flee, you only need to put
 it before them. The `mod ...;` lines, instead, are in alphabetical order just by habit.
+
+`systems`, right below `ALL`, returns the whole list for now: we change it in step 6.
 
 ## Step 4: test with `cargo test`
 
@@ -275,6 +285,57 @@ npm run deploy -- --server mmo
 Enemies do not come on command. To know right now that the defense works there are the tests of
 step 4: they build fake enemies and check the orders of the towers and the defenders.
 
+## Step 6: defense only when it is needed
+
+Without enemies, `Towers` and `Defenders` do nothing, but they run every tick anyway. Which
+systems run is decided by `systems`, in `src/bot/mod.rs`: the engine calls it every tick, before
+the systems. In `src/bot/mod.rs` replace the `systems` function with this one:
+
+```rust
+/// The systems to run this tick: without enemies, Towers and Defenders would do nothing.
+pub fn systems(_state: &BotState, world: &World) -> Vec<&'static dyn System> {
+    if world.hostiles.is_empty() {
+        return vec![
+            &bookkeeping::Bookkeeping,
+            &spawns::Spawns,
+            &workers::Workers,
+        ];
+    }
+    log!("enemies in sight: {}", world.hostiles.len());
+    ALL.to_vec()
+}
+```
+
+If no enemy is in sight, `systems` returns a list without `Towers` and `Defenders`, in the same
+order as `ALL`. Otherwise it writes to the console how many enemies it sees and returns the whole
+of `ALL`. `_state`, the bot's memory, starts with an underscore because it is not needed here:
+you can decide based on it too.
+
+From now on the list without enemies is written by hand: when you add a system, put it in `ALL`
+and there too, otherwise it does not run without enemies.
+
+## Step 7: test and upload
+
+```powershell
+cargo test
+```
+
+At the end there must be `test result: ok.` with `0 failed`, as in step 4. Then:
+
+```powershell
+npm run deploy -- --server mmo
+```
+
+(or your server). As long as there are no enemies nothing changes. When one arrives, every tick
+the console shows:
+
+```text
+enemies in sight: 1
+```
+
+and in the same tick the towers shoot: `systems` looks at the tick's snapshot, which already
+holds the enemy.
+
 ---
 
 ## If it does not work
@@ -285,6 +346,7 @@ step 4: they build fake enemies and check the orders of the towers and the defen
 | `attack(...) returned ERR_NOT_IN_RANGE` | the defender attacked from too far | check the `is_near_to` condition |
 | `attack(...) returned ERR_NO_BODYPART` | the creep has no `ATTACK` parts | check `body_for` in `spawns.rs` |
 | the defender does not move | it is not registered as a defender in the memory, or the enemy is in another room | print the role with `log!`, as in step 6 of example 03 |
+| a new system does not run when there are no enemies | it is in `ALL`, but not in the list without enemies of `systems` | add it there too, in the same order |
 
 ## Summary
 
@@ -294,6 +356,9 @@ Now your bot defends itself: the towers shoot and the defenders attack.
   keeping its position too.
 - The order of `ALL` is the priority: whoever comes first puts its orders first.
 - `is_busy` lets a system leave alone the creeps that an earlier system already commanded.
+- `systems`, in `src/bot/mod.rs`, picks every tick which systems run: by default all of `ALL`.
+  What it can read and its limits are in the
+  [reference](../../reference.md#choosing-the-systems-systems).
 
 `is_busy` compares the way you pointed at the creep: always use `Section::Creeps.at(i)`. The
 details, and what happens with two conflicting orders to the same creep, are in the

@@ -148,6 +148,20 @@ pub const ALL: &[&dyn System] = &[
     &statistics::Statistics,
 ];
 
+/// The systems to run this tick: without enemies, Towers and Defenders would do nothing.
+pub fn systems(_state: &BotState, world: &World) -> Vec<&'static dyn System> {
+    if world.hostiles.is_empty() {
+        return vec![
+            &bookkeeping::Bookkeeping,
+            &spawns::Spawns,
+            &workers::Workers,
+            &statistics::Statistics,
+        ];
+    }
+    log!("enemies in sight: {}", world.hostiles.len());
+    ALL.to_vec()
+}
+
 // ---- The game's memory: example 06 uses it.
 pub const STATE_SEGMENT: u8 = 0;
 pub const LOAD_MEMORY: bool = false;
@@ -157,10 +171,11 @@ pub fn load_segments(_state: &BotState, _world: &World) -> Vec<u8> {
 }
 ```
 
-Compared with example 04, two things change: `Statistics` is at the end of `ALL`, and
-`load_segments` returns `vec![statistics::SEGMENT]`. It is the list of the segments the game must
-load: the starter asks for it every tick, and the game loads the segments for the next tick. So
-on the first tick the system does not find the segment and does nothing.
+Compared with example 04, two things change: `Statistics` is at the end of `ALL` and of the list
+without enemies of `systems`, and `load_segments` returns `vec![statistics::SEGMENT]`. It is the
+list of the segments the game must load: the starter asks for it every tick, and the game loads the
+segments for the next tick. So on the first tick the system does not find the segment and does
+nothing.
 
 ### Step 3: test with `cargo test`
 
@@ -314,6 +329,21 @@ pub const ALL: &[&dyn System] = &[
     &messages::Messages,
 ];
 
+/// The systems to run this tick: without enemies, Towers and Defenders would do nothing.
+pub fn systems(_state: &BotState, world: &World) -> Vec<&'static dyn System> {
+    if world.hostiles.is_empty() {
+        return vec![
+            &bookkeeping::Bookkeeping,
+            &spawns::Spawns,
+            &workers::Workers,
+            &statistics::Statistics,
+            &messages::Messages,
+        ];
+    }
+    log!("enemies in sight: {}", world.hostiles.len());
+    ALL.to_vec()
+}
+
 // ---- The game's memory: example 06 uses it.
 pub const STATE_SEGMENT: u8 = 0;
 pub const LOAD_MEMORY: bool = true;
@@ -323,9 +353,9 @@ pub fn load_segments(_state: &BotState, _world: &World) -> Vec<u8> {
 }
 ```
 
-Compared with step 2, two things change: `Messages` is at the end of `ALL`, and `LOAD_MEMORY` is
-`true`. The starter keeps `Memory` off until you turn it on, because reading it costs CPU: while
-it is off, `ctx.memory.read()` always gives `None`.
+Compared with step 2, two things change: `Messages` is at the end of `ALL` and of the list without
+enemies of `systems`, and `LOAD_MEMORY` is `true`. The starter keeps `Memory` off until you turn it
+on, because reading it costs CPU: while it is off, `ctx.memory.read()` always gives `None`.
 
 ### Step 8: test and talk to the bot
 
@@ -344,8 +374,8 @@ it is off, `ctx.memory.read()` always gives `None`.
 
 | What you see | What it means | What to do |
 |---|---|---|
-| `stats:` never appears | segment 1 is not loaded, or `Statistics` does not run | check that `mod.rs` is the one of step 2: `load_segments` must return `vec![statistics::SEGMENT]`, and `Statistics` must be in `ALL` |
-| the creeps say nothing, and `Memory.say` stays there | the bot does not read `Memory`: `LOAD_MEMORY` is still `false`, or `Messages` is not in `ALL` | check that `mod.rs` is the one of step 7 |
+| `stats:` never appears | segment 1 is not loaded, or `Statistics` does not run | check that `mod.rs` is the one of step 2: `load_segments` must return `vec![statistics::SEGMENT]`, and `Statistics` must be in `ALL` and in the list without enemies of `systems` |
+| the creeps say nothing, and `Memory.say` stays there | the bot does not read `Memory`: `LOAD_MEMORY` is still `false`, or `Messages` is not in `ALL` or in the list without enemies of `systems` | check that `mod.rs` is the one of step 7 |
 | the console answers `ReferenceError: hello is not defined` | you wrote the text without quotes | write `Memory.say = "hello"`, with the quotes |
 | one creep says nothing | it is being born | that is normal: it will say the next message |
 

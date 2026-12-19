@@ -193,6 +193,11 @@ use crate::prelude::*;
 /// Execution order for every tick. Earlier systems push their intents first.
 pub const ALL: &[&dyn System] = &[&harvesters::Harvesters];
 
+/// The systems to run this tick: for now all of `ALL`.
+pub fn systems(_state: &BotState, _world: &World) -> Vec<&'static dyn System> {
+    ALL.to_vec()
+}
+
 // ---- The game's memory: leave it as it is (docs/reference.md).
 pub const STATE_SEGMENT: u8 = 0;
 pub const LOAD_MEMORY: bool = false;
@@ -203,9 +208,10 @@ pub fn load_segments(_state: &BotState, _world: &World) -> Vec<u8> {
 ```
 
 `mod harvesters;` tells Rust to compile the new file. `ALL` is the list of systems that run every
-tick, in the order they are written. The rest was already there: `pub mod state;` is the bot's
-memory, which example 02 uses, and the last lines are the settings of the game's memory, which
-the examples leave as they are.
+tick, in the order they are written. The rest was already there: `systems` picks which systems of
+`ALL` run in each tick (for now all of them, we change it in example 04), `pub mod state;` is the
+bot's memory, which example 02 uses, and the last lines are the settings of the game's memory,
+which the examples leave as they are.
 
 ## Step 3: test with `cargo test`
 

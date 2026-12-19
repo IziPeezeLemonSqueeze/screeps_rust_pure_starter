@@ -11,7 +11,8 @@ use crate::{
     world::World,
 };
 
-/// A piece of bot logic. List it in `ALL` (src/bot/mod.rs).
+/// A piece of bot logic. List it in `ALL` (src/bot/mod.rs); `systems` there picks, every tick,
+/// which ones run.
 pub trait System {
     fn run(&self, ctx: &mut Ctx);
 }
